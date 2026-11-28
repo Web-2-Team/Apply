@@ -1,5 +1,3 @@
-const bcrypt = require('bcrypt');
-
 const db = require("../config/mysql");
 const conn = db.init();
 db.connect(conn);
@@ -10,7 +8,7 @@ async function signin(req,res){
     const new_user = req.body;
     
     //비밀번호 혜싱
-    const hashed = await bcrypt.hash(new_user.password, 13);
+    const hashed = await hashing(new_user.password, 13);
 
 
     conn.query(
@@ -42,4 +40,6 @@ async function signin(req,res){
         }
     );
 }
+
+module.exports = signin;
 
