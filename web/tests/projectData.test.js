@@ -81,6 +81,26 @@ test("수정 요청은 기존 마감 분·초를 유지한다", () => {
   );
 });
 
+test("선택한 마감 시각을 저장할 때 분·초를 00으로 맞춘다", () => {
+  const detail = fromProjectDetail(
+    {
+      project: [{ ...project, deadline: "2030-11-26 08:37:45" }],
+      spec: [],
+    },
+    "1",
+    "2",
+  );
+  assert.equal(
+    toProjectPayload({
+      ...detail,
+      deadlineHour: "11",
+      deadlineMinute: "00",
+      deadlineSecond: "00",
+    }).deadline,
+    "2030-11-26 11:00:00",
+  );
+});
+
 test("중복 역할이 다른 역할의 인원을 덮어쓰지 못하게 한다", () => {
   assert.throws(
     () =>
