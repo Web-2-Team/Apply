@@ -47,7 +47,7 @@ function Signup() {
     return () => clearInterval(timerId);
   }, [emailKey, isWaitingToResend]);
 
-  async function runAuthRequest(action, sendRequest, onSuccess) {
+  async function runAuthRequest(action, sendRequest, onSuccess, onFailure) {
     if (activeRequest.current) return;
     const requestController = new AbortController();
     activeRequest.current = requestController;
@@ -58,7 +58,10 @@ function Signup() {
       await sendRequest(requestController.signal);
       if (!requestController.signal.aborted) onSuccess();
     } catch (requestError) {
-      if (!requestController.signal.aborted) setErrorMessage(requestError.message);
+      if (!requestController.signal.aborted) {
+        setErrorMessage(requestError.message);
+        onFailure?.();
+      }
     } finally {
       activeRequest.current = null;
       if (!requestController.signal.aborted) setPendingAction("");
@@ -86,14 +89,18 @@ function Signup() {
     if (!signupForm.current.elements.email.reportValidity()) return;
     setHasSentCode(false);
     resetVerification();
+    resendAvailableAtByEmail.set(emailKey, Date.now() + resendDelaySeconds * 1000);
+    setResendWaitSeconds(resendDelaySeconds);
     void runAuthRequest(
       "sendCode",
       (signal) => authApi.sendCode(currentEmail, { signal }),
       () => {
         setHasSentCode(true);
-        resendAvailableAtByEmail.set(emailKey, Date.now() + resendDelaySeconds * 1000);
-        setResendWaitSeconds(resendDelaySeconds);
         setStatusMessage("학교 이메일로 인증 코드를 보냈어요.");
+      },
+      () => {
+        resendAvailableAtByEmail.delete(emailKey);
+        setResendWaitSeconds(0);
       },
     );
   }
