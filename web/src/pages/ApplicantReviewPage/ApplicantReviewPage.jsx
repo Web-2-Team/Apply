@@ -3,7 +3,7 @@ import { FiArrowLeft, FiExternalLink, FiUser } from "react-icons/fi";
 import { Link, useOutletContext, useParams } from "react-router-dom";
 import CommonButton from "../../components/Button/Button";
 import WorkspaceDialog from "../../components/WorkspaceDialog/WorkspaceDialog";
-import { projectIdString } from "../../data/projectContract";
+import { projectIdString } from "../../data/projectData";
 import useProjectDetail from "../../data/useProjectDetail";
 import {
   applicationStatuses,
@@ -87,12 +87,9 @@ function ApplicantReview({ project, applications, onDecision, remote }) {
           <h2>{project.title}</h2>
         </div>
         <p>
-          {!listUnavailable && (
-            <span>
-              {remote ? "확인된 지원자" : "지원자"} {applications.length}명
-              ·{" "}
-            </span>
-          )}
+          <span>
+            지원자 {remote ? project.applicantCount : applications.length}명 ·{" "}
+          </span>
           모집 {project.members}명
         </p>
       </section>
@@ -325,7 +322,9 @@ function ApplicantReview({ project, applications, onDecision, remote }) {
 function ApplicantReviewPage() {
   const { projectId } = useParams();
   const { workspace, setWorkspace, projectApi } = useOutletContext();
-  const { project, loading, error, reload } = useProjectDetail(projectId);
+  const { project, loading, error, reload } = useProjectDetail(projectId, {
+    owned: true,
+  });
 
   if (loading || error || !project?.managed) {
     return (

@@ -1,4 +1,4 @@
-import { projectIdString } from "./projectContract.js";
+import { projectIdString } from "./projectData.ts";
 
 const authMessage = "로그인이 필요합니다. 다시 로그인해 주세요.";
 
@@ -61,18 +61,18 @@ export function createProjectApi({
   getSession = () => null,
   fetcher = globalThis.fetch,
 }) {
-  const projectUrl = `${baseUrl.trim().replace(/\/+$/, "")}/project`;
+  const apiUrl = baseUrl.trim().replace(/\/+$/, "");
 
   async function request(
     action,
     method,
     path,
-    { payload, query, signal, includeUserId = false } = {},
+    { payload, query, signal, includeUserId = false, auth = method !== "GET" } = {},
   ) {
     const session = await getSession();
     const token = session?.accessToken?.trim();
     const userId = includeUserId ? projectIdString(session?.userId) : null;
-    if ((method !== "GET" && !token) || (includeUserId && !userId)) {
+    if ((auth && !token) || (includeUserId && !userId)) {
       throw new ProjectApiError(authMessage, {
         status: 401,
         code: "AUTH_REQUIRED",
@@ -92,7 +92,7 @@ export function createProjectApi({
     const search = query ? `?${new URLSearchParams(query)}` : "";
     let response;
     try {
-      response = await fetcher(`${projectUrl}${path}${search}`, options);
+      response = await fetcher(`${apiUrl}${path}${search}`, options);
     } catch (cause) {
       if (signal?.aborted || cause?.name === "AbortError") throw cause;
       throw new ProjectApiError(
@@ -120,17 +120,23 @@ export function createProjectApi({
   }
 
   return {
-    list: ({ signal } = {}) => request("list", "GET", "/read", { signal }),
+    list: ({ signal } = {}) => request("list", "GET", "/project/read", { signal }),
     read: async (id, { signal } = {}) =>
-      request("read", "GET", `/read/${idSegment(id)}`, { signal }),
+      request("read", "GET", `/project/read/${idSegment(id)}`, { signal }),
+    listCreated: ({ signal } = {}) =>
+      request("listCreated", "GET", "/user/created", { signal, auth: true }),
+    readCreated: async (id, { signal } = {}) =>
+      request("readCreated", "GET", `/user/created/${idSegment(id)}`, { signal, auth: true }),
+    listApplied: ({ signal } = {}) =>
+      request("listApplied", "GET", "/user/apply", { signal, auth: true }),
     create: (payload) =>
-      request("create", "POST", "/create", { payload, includeUserId: true }),
+      request("create", "POST", "/project/create", { payload, includeUserId: true }),
     update: async (id, payload) =>
-      request("update", "PUT", `/update/${idSegment(id)}`, { payload }),
+      request("update", "PUT", `/project/update/${idSegment(id)}`, { payload }),
     remove: async (id) =>
-      request("remove", "DELETE", `/delete/${idSegment(id)}`),
+      request("remove", "DELETE", `/project/delete/${idSegment(id)}`),
     apply: async (id, spec) =>
-      request("apply", "POST", `/apply/${idSegment(id)}`, {
+      request("apply", "POST", `/project/apply/${idSegment(id)}`, {
         query: { spec },
         includeUserId: true,
       }),
@@ -138,7 +144,7 @@ export function createProjectApi({
       request(
         "decide",
         "PATCH",
-        `/pass/${idSegment(id)}/${idSegment(userId)}`,
+        `/project/pass/${idSegment(id)}/${idSegment(userId)}`,
         {
           query: { pass: passed },
         },

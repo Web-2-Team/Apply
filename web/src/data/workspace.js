@@ -43,12 +43,16 @@ function daysUntil(deadline) {
 export function isRecruiting(project) {
   if (!project.recruiting) return false;
   const days = daysUntil(project.deadline);
-  return (
-    days > 0 ||
-    (days === 0 &&
-      (project.deadlineHour == null ||
-        new Date().getHours() < Number(project.deadlineHour)))
-  );
+  if (days !== 0) return days > 0;
+  if (project.deadlineHour == null) return true;
+  const now = new Date();
+  const secondsNow =
+    now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+  const cutoff =
+    Number(project.deadlineHour) * 3600 +
+    Number(project.deadlineMinute ?? 0) * 60 +
+    Number(project.deadlineSecond ?? 0);
+  return secondsNow < cutoff;
 }
 
 export function deadlineLabel(project) {

@@ -10,7 +10,7 @@ import BadgeChoices from "../../components/BadgeChoices/BadgeChoices";
 import CommonButton from "../../components/Button/Button";
 import CommonInput from "../../components/Input/Input";
 import WorkspaceDialog from "../../components/WorkspaceDialog/WorkspaceDialog";
-import { toProjectPayload } from "../../data/projectContract";
+import { toProjectPayload } from "../../data/projectData";
 import useProjectDetail from "../../data/useProjectDetail";
 import {
   categories,
@@ -62,6 +62,7 @@ function PostingEditor({
   savePostingDraft,
   projectApi,
   projectList,
+  createdList,
 }) {
   const navigate = useNavigate();
   const formRef = useRef(null);
@@ -181,6 +182,7 @@ function PostingEditor({
         if (editorActive.current) setSaving(false);
       }
       projectList.reload();
+      createdList.reload();
     }
 
     const postingId = projectApi ? null : (project?.id ?? createLocalId());
@@ -436,10 +438,18 @@ function PostingEditor({
 }
 
 function PostingEditorPage() {
-  const { workspace, setWorkspace, savePostingDraft, projectApi, projectList } =
-    useOutletContext();
+  const {
+    workspace,
+    setWorkspace,
+    savePostingDraft,
+    projectApi,
+    projectList,
+    createdList,
+  } = useOutletContext();
   const { projectId } = useParams();
-  const { project, loading, error, reload } = useProjectDetail(projectId);
+  const { project, loading, error, reload } = useProjectDetail(projectId, {
+    owned: true,
+  });
 
   if (projectId && (loading || error || !project?.managed)) {
     return (
@@ -485,6 +495,7 @@ function PostingEditorPage() {
         savePostingDraft={savePostingDraft}
         projectApi={projectApi}
         projectList={projectList}
+        createdList={createdList}
       />
     </main>
   );

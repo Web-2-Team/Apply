@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  fromAppliedList,
+  fromCreatedDetail,
+  fromCreatedList,
   fromProjectDetail,
   fromProjectList,
   toProjectPayload,
-} from "../src/data/projectContract.js";
+} from "../src/data/projectData.ts";
 import {
   addApplication,
   createLocalId,
@@ -105,6 +108,7 @@ test("서버 공고는 마감 시간부터 닫히고 데모 공고는 날짜 기
   const posting = { recruiting: true, deadline: localDate() };
   assert.equal(isRecruiting({ ...posting, deadlineHour: "08" }), false);
   assert.equal(isRecruiting({ ...posting, deadlineHour: "09" }), true);
+  assert.equal(isRecruiting({ ...posting, deadlineHour: "08", deadlineMinute: "00", deadlineSecond: "01" }), true);
   assert.equal(isRecruiting(posting), true);
 });
 
@@ -144,4 +148,54 @@ test("로컬 식별자는 randomUUID가 없는 환경에서도 생성할 수 있
   const id = createLocalId();
   assert.match(id, /^local-[0-9a-f]{32}$/);
   assert.notEqual(createLocalId(), id);
+});
+
+const ownedProject = {
+  "project-id": 12,
+  title: "내 공고",
+  subtitle: "한 줄 소개",
+  applicant: 0,
+  deadline: "2030-11-26 08:37:45",
+};
+
+test("내 공고 목록에서 서버 상태, 지원자 수, 마감 시각을 보존한다", () => {
+  const [created, other] = fromCreatedList([
+    { ...ownedProject, status: "심사 중", applicant: 12 },
+    { ...ownedProject, "project-id": 13, status: "공개 대기" },
+  ]);
+  assert.equal(created.id, "12");
+  assert.equal(created.managed, true);
+  assert.equal(created.statusLabel, "심사 중");
+  assert.equal(created.postingState, "review");
+  assert.equal(created.applicantCount, 12);
+  assert.equal(created.deadlineMinute, "37");
+  assert.equal(created.deadlineSecond, "45");
+  assert.equal(other.statusLabel, "공개 대기");
+  assert.equal(other.postingState, undefined);
+  assert.deepEqual(fromCreatedList([]), []);
+});
+
+test("내 공고 상세에서 size를 모집 역할로 변환하고 다른 ID 응답을 거부한다", () => {
+  const response = [{ ...ownedProject, desc: "내용", spec: "UI/UX", size: { FE: 2, BE: 1 } }];
+  const result = fromCreatedDetail(response, "12");
+  assert.equal(result.overview, "내용");
+  assert.equal(result.members, 3);
+  assert.deepEqual(result.categories, ["UI/UX"]);
+  assert.deepEqual(result.roles.map(({ spec, members }) => [spec, members]), [["FE", 2], ["BE", 1]]);
+  assert.throws(() => fromCreatedDetail(response, "13"), /공고 형식/);
+  assert.equal(fromCreatedDetail([], "12"), undefined);
+});
+
+test("신청한 공고는 서버의 합격, 불합격, null을 구분한다", () => {
+  const applications = fromAppliedList([true, false, null, 0, 1].map((passed, index) => ({
+    "project-id": index + 1,
+    title: ownedProject.title,
+    deadline: ownedProject.deadline,
+    "is-passed": passed,
+  })));
+  assert.deepEqual(applications.map(({ status }) => status), ["accepted", "rejected", "review", "rejected", "accepted"]);
+  assert.equal(applications[0].projectId, "1");
+  assert.equal(applications[0].projectTitle, "내 공고");
+  assert.equal(applications[0].date, undefined);
+  assert.throws(() => fromAppliedList([{ ...ownedProject }]), /공고 형식/);
 });

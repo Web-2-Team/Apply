@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-export default function useProjectRequest(request) {
+export default function useRequest(request) {
   const [completed, setCompleted] = useState(null);
   const [version, setVersion] = useState(0);
 

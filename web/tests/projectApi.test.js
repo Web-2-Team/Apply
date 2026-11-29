@@ -204,3 +204,28 @@ test("로컬 데이터 ID가 서버 요청에 들어가는 것을 막는다", as
   });
   assert.equal(fetcher.mock.callCount(), 0);
 });
+
+test("/user 조회에만 필요한 Bearer 토큰과 세 경로를 확인한다", async (t) => {
+  let session;
+  const { signal } = new AbortController();
+  const fetcher = t.mock.fn(() => Response.json([], { status: 201 }));
+  const api = createProjectApi({ baseUrl, fetcher, getSession: () => session });
+  const routes = [
+    [() => api.listCreated({ signal }), "/user/created"],
+    [() => api.readCreated("9223372036854775807", { signal }), "/user/created/9223372036854775807"],
+    [() => api.listApplied({ signal }), "/user/apply"],
+  ];
+  for (const [call] of routes) {
+    await assert.rejects(call(), { code: "AUTH_REQUIRED" });
+  }
+  assert.equal(fetcher.mock.callCount(), 0);
+
+  session = { accessToken: "test-token", userId: "7" };
+  for (const [call] of routes) assert.deepEqual(await call(), []);
+  assert.deepEqual(fetcher.mock.calls.map((call) => call.arguments), routes.map(([, path]) => [
+    baseUrl + path,
+    { method: "GET", headers: { Accept: "application/json", Authorization: "Bearer test-token" }, signal },
+  ]));
+  await assert.rejects(api.readCreated("../invalid"), { code: "INVALID_ID" });
+  assert.equal(fetcher.mock.callCount(), routes.length);
+});

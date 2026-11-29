@@ -19,13 +19,17 @@ import {
 import CommonButton from "../Button/Button";
 import WorkspaceDialog from "../WorkspaceDialog/WorkspaceDialog";
 import { createProjectApi } from "../../data/projectApi";
-import { fromProjectList } from "../../data/projectContract";
+import {
+  fromAppliedList,
+  fromCreatedList,
+  fromProjectList,
+} from "../../data/projectData";
 import {
   getProjectSession,
   projectApiBaseUrl,
   subscribeProjectSession,
-} from "../../data/projectSession";
-import useProjectRequest from "../../data/useProjectRequest";
+} from "../../data/session";
+import useRequest from "../../data/useRequest";
 import {
   getOwnApplications,
   loadWorkspace,
@@ -44,7 +48,7 @@ function Workspace({ scope, projectApi, apiUserId }) {
         : null,
     [projectApi, apiUserId],
   );
-  const { data: projects, ...projectList } = useProjectRequest(request);
+  const { data: projects, ...projectList } = useRequest(request);
   const workspace = projectApi
     ? { ...storedWorkspace, projects: projects ?? [] }
     : storedWorkspace;
@@ -53,6 +57,21 @@ function Workspace({ scope, projectApi, apiUserId }) {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const onPostings = Boolean(useMatch(`${routes.postings}/*`));
+  const onApplications = Boolean(useMatch(routes.applications));
+  const onProjectDetail = Boolean(useMatch(routes.projectDetail()));
+  const showApplicationList = onApplications || onProjectDetail;
+  const createdRequest = useMemo(() => {
+    if (!projectApi || !onPostings) return null;
+    return async (signal) =>
+      fromCreatedList(await projectApi.listCreated({ signal }));
+  }, [projectApi, onPostings]);
+  const applicationRequest = useMemo(() => {
+    if (!projectApi || !showApplicationList) return null;
+    return async (signal) =>
+      fromAppliedList(await projectApi.listApplied({ signal }));
+  }, [projectApi, showApplicationList]);
+  const createdList = useRequest(createdRequest);
+  const applicationList = useRequest(applicationRequest);
   const isPublisher = workspace.mode === "publisher";
   const searchQuery = new URLSearchParams(search).get("q") ?? "";
   const name = workspace.profile.name;
@@ -233,6 +252,8 @@ function Workspace({ scope, projectApi, apiUserId }) {
             openProjects,
             projectApi,
             projectList,
+            createdList,
+            applicationList,
             apiUserId,
           }}
         />

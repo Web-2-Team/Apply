@@ -26,8 +26,15 @@ import "./PostingsPage.styles.css";
 
 const postingStates = { open: "모집 중", review: "심사 중", closed: "마감" };
 
+function deadlineTime({ deadlineHour, deadlineMinute, deadlineSecond }) {
+  if (deadlineHour == null) return "";
+  return [deadlineHour, deadlineMinute ?? "00", deadlineSecond]
+    .filter((part) => part != null)
+    .join(":");
+}
+
 function PostingsPage() {
-  const { workspace, setWorkspace, projectApi, projectList, apiUserId } =
+  const { workspace, setWorkspace, projectApi, projectList, createdList, apiUserId } =
     useOutletContext();
   const navigate = useNavigate();
   const [closing, setClosing] = useState(null);
@@ -41,41 +48,46 @@ function PostingsPage() {
   const query = searchParams.get("q") ?? "";
   const today = localDate();
   const weekStart = localDate(-6);
-  const loading = Boolean(projectApi && projectList.loading);
-  const listError = projectApi ? projectList.error : "";
-  const missingOwner = projectApi && !apiUserId && !loading && !listError;
+  const loading = Boolean(projectApi && createdList.loading);
+  const listError = projectApi ? createdList.error : "";
+  const projects = projectApi
+    ? (createdList.data ?? [])
+    : workspace.projects.filter(({ managed }) => managed);
 
-  const postings = workspace.projects
-    .filter(({ managed }) => managed)
-    .map((project) => {
-      const applications = projectApi
-        ? []
-        : workspace.applications.filter(
-            ({ projectId }) => projectId === project.id,
-          );
-      const pending = applications.filter(
-        (application) => application.status === "review",
-      ).length;
-      const state = isRecruiting(project)
+  const postings = projects.map((project) => {
+    const applications = projectApi
+      ? []
+      : workspace.applications.filter(
+          ({ projectId }) => projectId === project.id,
+        );
+    const pending = applications.filter(
+      (application) => application.status === "review",
+    ).length;
+    const state = projectApi
+      ? project.postingState
+      : isRecruiting(project)
         ? "open"
         : pending > 0
           ? "review"
           : "closed";
-      const recent = applications.filter(
-        ({ date }) => date >= weekStart && date <= today,
-      ).length;
-      return { project, state, pending, recent, applications };
-    });
+    const recent = applications.filter(
+      ({ date }) => date >= weekStart && date <= today,
+    ).length;
+    const applicantCount = projectApi
+      ? project.applicantCount
+      : applications.length;
+    return { project, state, pending, recent, applications, applicantCount };
+  });
 
   const total = postings.reduce(
-    (sum, posting) => sum + posting.applications.length,
+    (sum, posting) => sum + posting.applicantCount,
     0,
   );
   const pending = postings.reduce((sum, posting) => sum + posting.pending, 0);
   const recent = postings.reduce((sum, posting) => sum + posting.recent, 0);
   const active = postings.filter(({ state }) => state === "open").length;
   const nextReview = postings.find((posting) => posting.pending > 0);
-  const canShowList = !loading && !listError && !missingOwner;
+  const canShowList = !loading && !listError;
   const visible = postings
     .filter(
       ({ project, state, applications }) =>
@@ -88,8 +100,8 @@ function PostingsPage() {
     )
     .sort((first, second) => {
       if (sort === "deadline") {
-        const firstDeadline = `${first.project.deadline}-${first.project.deadlineHour ?? ""}`;
-        const secondDeadline = `${second.project.deadline}-${second.project.deadlineHour ?? ""}`;
+        const firstDeadline = `${first.project.deadline}T${deadlineTime(first.project)}`;
+        const secondDeadline = `${second.project.deadline}T${deadlineTime(second.project)}`;
         return firstDeadline.localeCompare(secondDeadline);
       }
       return projectApi
@@ -126,6 +138,7 @@ function PostingsPage() {
     }
     setDeletingProject(null);
     projectList.reload();
+    createdList.reload();
   }
 
   return (
@@ -148,18 +161,22 @@ function PostingsPage() {
 
       {canShowList && (
         <section
-          className={
-            projectApi
-              ? "creator-overview creator-overview--single"
-              : "creator-overview"
-          }
+          className="creator-overview"
           aria-label="공고 요약"
         >
           <div>
             <span>전체 공고</span>
             <strong>{postings.length}</strong>
-            <small>{active}개 모집 중</small>
+            {(!projectApi || postings.every(({ state }) => state)) && (
+              <small>{active}개 모집 중</small>
+            )}
           </div>
+          {projectApi && (
+            <div>
+              <span>전체 지원</span>
+              <strong>{total}</strong>
+            </div>
+          )}
           {!projectApi && (
             <div>
               <span>신규 지원</span>
@@ -188,14 +205,11 @@ function PostingsPage() {
                 onChange={(event) => setStatus(event.target.value)}
               >
                 <option value="all">전체 상태</option>
-                {Object.entries(postingStates).map(
-                  ([value, label]) =>
-                    (!projectApi || value !== "review") && (
-                      <option value={value} key={value}>
-                        {label}
-                      </option>
-                    ),
-                )}
+                {Object.entries(postingStates).map(([value, label]) => (
+                  <option value={value} key={value}>
+                    {label}
+                  </option>
+                ))}
               </select>
               <select
                 aria-label="공고 정렬"
@@ -235,17 +249,15 @@ function PostingsPage() {
             <p className="workspace-form-error" role="alert">
               {listError}
             </p>
-            <CommonButton variant="secondary" onClick={projectList.reload}>
-              다시 불러오기
-            </CommonButton>
+            {apiUserId ? (
+              <CommonButton variant="secondary" onClick={createdList.reload}>
+                다시 불러오기
+              </CommonButton>
+            ) : (
+              <Link to={routes.login}>로그인</Link>
+            )}
           </div>
         )}
-        {missingOwner && (
-          <p className="creator-empty">
-            내 공고를 확인하려면 로그인한 계정의 사용자 ID가 필요해요.
-          </p>
-        )}
-
         {canShowList &&
           (visible.length > 0 ? (
             <ul className="creator-posting-list">
@@ -256,14 +268,20 @@ function PostingsPage() {
                 <span>마감일</span>
                 <span />
               </li>
-              {visible.map(({ project, state, applications }) => (
+              {visible.map(({ project, state, applicantCount }) => (
                 <li className="creator-posting-row" key={project.id}>
                   <div className="creator-row-title">
                     <span className="creator-row-icon">
                       <FiFolder aria-hidden="true" />
                     </span>
                     <div>
-                      <Link to={routes.projectDetail(project.id)}>
+                      <Link
+                        to={
+                          projectApi
+                            ? routes.createdPosting(project.id)
+                            : routes.projectDetail(project.id)
+                        }
+                      >
                         {project.title}
                       </Link>
                       {projectApi ? (
@@ -279,30 +297,28 @@ function PostingsPage() {
                     </div>
                   </div>
                   <span
-                    className={`creator-posting-state creator-posting-state--${state}`}
+                    className={`creator-posting-state${state ? ` creator-posting-state--${state}` : ""}`}
                   >
-                    {postingStates[state]}
+                    {postingStates[state] ?? project.statusLabel}
                   </span>
                   <Link
                     className="creator-secondary creator-row-review"
                     to={routes.reviewPosting(project.id)}
                     aria-label={`${project.title} 지원자 심사`}
                   >
-                    {projectApi
-                      ? "지원자 심사"
-                      : `${applications.length}명 지원`}{" "}
+                    {applicantCount}명 지원{" "}
                     <FiChevronRight aria-hidden="true" />
                   </Link>
                   <time
                     dateTime={
                       project.deadlineHour
-                        ? `${project.deadline}T${project.deadlineHour}:00`
+                        ? `${project.deadline}T${deadlineTime(project)}`
                         : project.deadline
                     }
                   >
                     {project.deadline}
                     {project.deadlineHour && (
-                      <span>{project.deadlineHour}:00</span>
+                      <span>{deadlineTime(project)}</span>
                     )}
                   </time>
                   <details className="creator-row-menu">
@@ -310,6 +326,11 @@ function PostingsPage() {
                       <FiMoreHorizontal aria-hidden="true" />
                     </summary>
                     <div>
+                      {projectApi && (
+                        <Link to={routes.createdPosting(project.id)}>
+                          공고 보기
+                        </Link>
+                      )}
                       <Link to={routes.reviewPosting(project.id)}>
                         지원자 심사
                       </Link>
