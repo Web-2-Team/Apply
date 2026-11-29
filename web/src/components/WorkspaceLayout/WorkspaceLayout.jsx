@@ -40,17 +40,18 @@ import "./WorkspaceLayout.styles.css";
 
 function Workspace({ scope, projectApi, apiUserId }) {
   const [storedWorkspace, setWorkspace] = useState(() => loadWorkspace(scope));
-  const request = useMemo(
-    () =>
-      projectApi
-        ? async (signal) =>
-            fromProjectList(await projectApi.list({ signal }), apiUserId)
-        : null,
-    [projectApi, apiUserId],
-  );
-  const { data: projects, ...projectList } = useRequest(request);
+  const loadPublicProjects = useMemo(() => {
+    if (!projectApi) return null;
+    return async (signal) => {
+      const response = await projectApi.list({ signal });
+      return fromProjectList(response, apiUserId);
+    };
+  }, [projectApi, apiUserId]);
+  const { data: publicProjects, ...projectList } = useRequest(loadPublicProjects);
+
+  // API 모드에서는 브라우저에 남아 있는 데모 공고 대신 서버에서 조회한 공고를 표시한다.
   const workspace = projectApi
-    ? { ...storedWorkspace, projects: projects ?? [] }
+    ? { ...storedWorkspace, projects: publicProjects ?? [] }
     : storedWorkspace;
 
   const [modeSwitch, setModeSwitch] = useState(null);
@@ -59,19 +60,20 @@ function Workspace({ scope, projectApi, apiUserId }) {
   const onPostings = Boolean(useMatch(`${routes.postings}/*`));
   const onApplications = Boolean(useMatch(routes.applications));
   const onProjectDetail = Boolean(useMatch(routes.projectDetail()));
-  const showApplicationList = onApplications || onProjectDetail;
-  const createdRequest = useMemo(() => {
+  // 상세 화면에서도 내 지원 내역을 조회해 중복 지원을 막는다.
+  const needsApplicationHistory = onApplications || onProjectDetail;
+  const loadCreatedProjects = useMemo(() => {
     if (!projectApi || !onPostings) return null;
     return async (signal) =>
       fromCreatedList(await projectApi.listCreated({ signal }));
   }, [projectApi, onPostings]);
-  const applicationRequest = useMemo(() => {
-    if (!projectApi || !showApplicationList) return null;
+  const loadApplicationHistory = useMemo(() => {
+    if (!projectApi || !needsApplicationHistory) return null;
     return async (signal) =>
       fromAppliedList(await projectApi.listApplied({ signal }));
-  }, [projectApi, showApplicationList]);
-  const createdList = useRequest(createdRequest);
-  const applicationList = useRequest(applicationRequest);
+  }, [projectApi, needsApplicationHistory]);
+  const createdList = useRequest(loadCreatedProjects);
+  const applicationList = useRequest(loadApplicationHistory);
   const isPublisher = workspace.mode === "publisher";
   const searchQuery = new URLSearchParams(search).get("q") ?? "";
   const name = workspace.profile.name;
@@ -85,19 +87,20 @@ function Workspace({ scope, projectApi, apiUserId }) {
 
   function saveProfile(profile) {
     if (projectApi && !apiUserId) return false;
-    const updated = { ...storedWorkspace, profile };
-    if (!saveWorkspace(updated, scope)) return false;
-    setWorkspace(updated);
-    return true;
+    return persistWorkspace({ ...storedWorkspace, profile });
   }
 
   function savePostingDraft(draftKey, draft) {
-    const updated = {
+    return persistWorkspace({
       ...storedWorkspace,
       postingDrafts: { ...storedWorkspace.postingDrafts, [draftKey]: draft },
-    };
-    if (!saveWorkspace(updated, scope)) return false;
-    setWorkspace(updated);
+    });
+  }
+
+  function persistWorkspace(nextWorkspace) {
+    // 브라우저에 저장한 뒤 화면 상태를 바꿔 실패한 저장이 성공처럼 보이지 않게 한다.
+    if (!saveWorkspace(nextWorkspace, scope)) return false;
+    setWorkspace(nextWorkspace);
     return true;
   }
 

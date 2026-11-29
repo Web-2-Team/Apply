@@ -24,9 +24,13 @@ import {
 import { routes } from "../../router/routes";
 import "./PostingsPage.styles.css";
 
-const postingStates = { open: "모집 중", review: "심사 중", closed: "마감" };
+const postingStatusLabels = {
+  open: "모집 중",
+  review: "심사 중",
+  closed: "마감",
+};
 
-function deadlineTime({ deadlineHour, deadlineMinute, deadlineSecond }) {
+function formatDeadlineTime({ deadlineHour, deadlineMinute, deadlineSecond }) {
   if (deadlineHour == null) return "";
   return [deadlineHour, deadlineMinute ?? "00", deadlineSecond]
     .filter((part) => part != null)
@@ -37,94 +41,117 @@ function PostingsPage() {
   const { workspace, setWorkspace, projectApi, projectList, createdList, apiUserId } =
     useOutletContext();
   const navigate = useNavigate();
-  const [closing, setClosing] = useState(null);
-  const [deletingProject, setDeletingProject] = useState(null);
+  const [postingToClose, setPostingToClose] = useState(null);
+  const [postingToDelete, setPostingToDelete] = useState(null);
   const [deleteError, setDeleteError] = useState("");
-  const [deleting, setDeleting] = useState(false);
-  const removing = useRef(false);
-  const [status, setStatus] = useState("all");
-  const [sort, setSort] = useState("recent");
+  const [isDeleting, setIsDeleting] = useState(false);
+  const deleteRequestInProgress = useRef(false);
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [sortOrder, setSortOrder] = useState("recent");
   const [searchParams, setSearchParams] = useSearchParams();
-  const query = searchParams.get("q") ?? "";
+  const searchQuery = searchParams.get("q") ?? "";
   const today = localDate();
   const weekStart = localDate(-6);
-  const loading = Boolean(projectApi && createdList.loading);
+  const isLoadingPostings = Boolean(projectApi && createdList.loading);
   const listError = projectApi ? createdList.error : "";
-  const projects = projectApi
+  const managedProjects = projectApi
     ? (createdList.data ?? [])
     : workspace.projects.filter(({ managed }) => managed);
 
-  const postings = projects.map((project) => {
-    const applications = projectApi
-      ? []
-      : workspace.applications.filter(
-          ({ projectId }) => projectId === project.id,
-        );
-    const pending = applications.filter(
+  const postingRows = managedProjects.map((project) => {
+    // 서버에서는 상태와 지원자 수를 가져오고, 데모에서는 저장된 지원 내역으로 집계한다.
+    if (projectApi) {
+      return {
+        project,
+        postingStatus: project.postingState,
+        applications: [],
+        applicantCount: project.applicantCount,
+        pendingReviewCount: 0,
+        recentApplicantCount: 0,
+      };
+    }
+
+    const applications = workspace.applications.filter(
+      ({ projectId }) => projectId === project.id,
+    );
+    const pendingReviewCount = applications.filter(
       (application) => application.status === "review",
     ).length;
-    const state = projectApi
-      ? project.postingState
-      : isRecruiting(project)
-        ? "open"
-        : pending > 0
-          ? "review"
-          : "closed";
-    const recent = applications.filter(
+    const recentApplicantCount = applications.filter(
       ({ date }) => date >= weekStart && date <= today,
     ).length;
-    const applicantCount = projectApi
-      ? project.applicantCount
-      : applications.length;
-    return { project, state, pending, recent, applications, applicantCount };
+
+    let postingStatus = "closed";
+    if (isRecruiting(project)) postingStatus = "open";
+    else if (pendingReviewCount > 0) postingStatus = "review";
+
+    return {
+      project,
+      postingStatus,
+      applications,
+      applicantCount: applications.length,
+      pendingReviewCount,
+      recentApplicantCount,
+    };
   });
 
-  const total = postings.reduce(
-    (sum, posting) => sum + posting.applicantCount,
+  const totalApplicantCount = postingRows.reduce(
+    (total, posting) => total + posting.applicantCount,
     0,
   );
-  const pending = postings.reduce((sum, posting) => sum + posting.pending, 0);
-  const recent = postings.reduce((sum, posting) => sum + posting.recent, 0);
-  const active = postings.filter(({ state }) => state === "open").length;
-  const nextReview = postings.find((posting) => posting.pending > 0);
-  const canShowList = !loading && !listError;
-  const visible = postings
-    .filter(
-      ({ project, state, applications }) =>
-        (status === "all" || state === status) &&
-        matchesProjectSearch(
-          project,
-          query,
-          applications.map(({ applicant }) => applicant),
-        ),
-    )
-    .sort((first, second) => {
-      if (sort === "deadline") {
-        const firstDeadline = `${first.project.deadline}T${deadlineTime(first.project)}`;
-        const secondDeadline = `${second.project.deadline}T${deadlineTime(second.project)}`;
-        return firstDeadline.localeCompare(secondDeadline);
-      }
-      return projectApi
-        ? 0
-        : (second.project.updatedAt ?? "").localeCompare(
-            first.project.updatedAt ?? "",
-          );
-    });
+  const totalPendingReviews = postingRows.reduce(
+    (total, posting) => total + posting.pendingReviewCount,
+    0,
+  );
+  const totalRecentApplicants = postingRows.reduce(
+    (total, posting) => total + posting.recentApplicantCount,
+    0,
+  );
+  const openPostingCount = postingRows.filter(
+    ({ postingStatus }) => postingStatus === "open",
+  ).length;
+  const nextPostingToReview = postingRows.find(
+    ({ pendingReviewCount }) => pendingReviewCount > 0,
+  );
 
-  function updateSearch(value) {
-    const next = new URLSearchParams(searchParams);
-    if (value) next.set("q", value);
-    else next.delete("q");
-    setSearchParams(next, { replace: true });
+  const canShowList = !isLoadingPostings && !listError;
+  const hasAllPostingStatuses =
+    !projectApi || postingRows.every(({ postingStatus }) => postingStatus);
+  const visiblePostings = postingRows.filter(
+    ({ project, postingStatus, applications }) => {
+      if (statusFilter !== "all" && postingStatus !== statusFilter) return false;
+      const applicantNames = applications.map(({ applicant }) => applicant);
+      return matchesProjectSearch(project, searchQuery, applicantNames);
+    },
+  );
+
+  // 마감일 순서가 선택되지 않으면 서버 목록의 순서를 유지한다.
+  if (sortOrder === "deadline") {
+    visiblePostings.sort(({ project: first }, { project: second }) => {
+      const firstDeadline = `${first.deadline}T${formatDeadlineTime(first)}`;
+      const secondDeadline = `${second.deadline}T${formatDeadlineTime(second)}`;
+      return firstDeadline.localeCompare(secondDeadline);
+    });
+  } else if (!projectApi) {
+    visiblePostings.sort(({ project: first }, { project: second }) =>
+      (second.updatedAt ?? "").localeCompare(first.updatedAt ?? ""),
+    );
+  }
+
+  function updateSearch(searchText) {
+    const nextSearchParams = new URLSearchParams(searchParams);
+    if (searchText) nextSearchParams.set("q", searchText);
+    else nextSearchParams.delete("q");
+    setSearchParams(nextSearchParams, { replace: true });
   }
 
   async function confirmDeletion() {
-    if (removing.current) return;
-    removing.current = true;
-    setDeleting(true);
+    if (deleteRequestInProgress.current) return;
+    deleteRequestInProgress.current = true;
+    setIsDeleting(true);
     setDeleteError("");
     try {
-      await projectApi.remove(deletingProject.id);
+      await projectApi.remove(postingToDelete.id);
     } catch (error) {
       setDeleteError(
         error instanceof Error
@@ -133,10 +160,11 @@ function PostingsPage() {
       );
       return;
     } finally {
-      removing.current = false;
-      setDeleting(false);
+      deleteRequestInProgress.current = false;
+      setIsDeleting(false);
     }
-    setDeletingProject(null);
+    setPostingToDelete(null);
+    // 삭제가 끝나면 탐색 화면과 관리 화면의 목록을 함께 갱신한다.
     projectList.reload();
     createdList.reload();
   }
@@ -166,29 +194,29 @@ function PostingsPage() {
         >
           <div>
             <span>전체 공고</span>
-            <strong>{postings.length}</strong>
-            {(!projectApi || postings.every(({ state }) => state)) && (
-              <small>{active}개 모집 중</small>
+            <strong>{postingRows.length}</strong>
+            {hasAllPostingStatuses && (
+              <small>{openPostingCount}개 모집 중</small>
             )}
           </div>
           {projectApi && (
             <div>
               <span>전체 지원</span>
-              <strong>{total}</strong>
+              <strong>{totalApplicantCount}</strong>
             </div>
           )}
           {!projectApi && (
             <div>
               <span>신규 지원</span>
-              <strong>{recent}</strong>
-              <small>전체 {total}건</small>
+              <strong>{totalRecentApplicants}</strong>
+              <small>전체 {totalApplicantCount}건</small>
             </div>
           )}
           {!projectApi && (
             <div>
               <span>검토 대기</span>
-              <strong>{pending}</strong>
-              <small>{pending > 0 ? "확인 필요" : "검토 완료"}</small>
+              <strong>{totalPendingReviews}</strong>
+              <small>{totalPendingReviews > 0 ? "확인 필요" : "검토 완료"}</small>
             </div>
           )}
         </section>
@@ -201,11 +229,11 @@ function PostingsPage() {
             <div className="creator-filters">
               <select
                 aria-label="공고 상태"
-                value={status}
-                onChange={(event) => setStatus(event.target.value)}
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value)}
               >
                 <option value="all">전체 상태</option>
-                {Object.entries(postingStates).map(([value, label]) => (
+                {Object.entries(postingStatusLabels).map(([value, label]) => (
                   <option value={value} key={value}>
                     {label}
                   </option>
@@ -213,8 +241,8 @@ function PostingsPage() {
               </select>
               <select
                 aria-label="공고 정렬"
-                value={sort}
-                onChange={(event) => setSort(event.target.value)}
+                value={sortOrder}
+                onChange={(event) => setSortOrder(event.target.value)}
               >
                 <option value="recent">
                   {projectApi ? "기본 순서" : "최근 수정순"}
@@ -224,7 +252,7 @@ function PostingsPage() {
               <input
                 type="search"
                 maxLength={120}
-                value={query}
+                value={searchQuery}
                 onChange={(event) => updateSearch(event.target.value)}
                 aria-label={
                   projectApi ? "내 공고 검색" : "내 공고 또는 지원자 검색"
@@ -234,12 +262,12 @@ function PostingsPage() {
             </div>
           )}
         </div>
-        {canShowList && query.trim() && (
+        {canShowList && searchQuery.trim() && (
           <p className="creator-search-results" role="status">
-            검색 결과 {visible.length}개
+            검색 결과 {visiblePostings.length}개
           </p>
         )}
-        {loading && (
+        {isLoadingPostings && (
           <p className="creator-empty" role="status">
             공고 목록을 불러오는 중이에요.
           </p>
@@ -259,7 +287,7 @@ function PostingsPage() {
           </div>
         )}
         {canShowList &&
-          (visible.length > 0 ? (
+          (visiblePostings.length > 0 ? (
             <ul className="creator-posting-list">
               <li className="creator-list-labels" aria-hidden="true">
                 <span>공고명</span>
@@ -268,7 +296,7 @@ function PostingsPage() {
                 <span>마감일</span>
                 <span />
               </li>
-              {visible.map(({ project, state, applicantCount }) => (
+              {visiblePostings.map(({ project, postingStatus, applicantCount }) => (
                 <li className="creator-posting-row" key={project.id}>
                   <div className="creator-row-title">
                     <span className="creator-row-icon">
@@ -297,9 +325,9 @@ function PostingsPage() {
                     </div>
                   </div>
                   <span
-                    className={`creator-posting-state${state ? ` creator-posting-state--${state}` : ""}`}
+                    className={`creator-posting-state${postingStatus ? ` creator-posting-state--${postingStatus}` : ""}`}
                   >
-                    {postingStates[state] ?? project.statusLabel}
+                    {postingStatusLabels[postingStatus] ?? project.statusLabel}
                   </span>
                   <Link
                     className="creator-secondary creator-row-review"
@@ -312,13 +340,13 @@ function PostingsPage() {
                   <time
                     dateTime={
                       project.deadlineHour
-                        ? `${project.deadline}T${deadlineTime(project)}`
+                        ? `${project.deadline}T${formatDeadlineTime(project)}`
                         : project.deadline
                     }
                   >
                     {project.deadline}
                     {project.deadlineHour && (
-                      <span>{deadlineTime(project)}</span>
+                      <span>{formatDeadlineTime(project)}</span>
                     )}
                   </time>
                   <details className="creator-row-menu">
@@ -335,12 +363,12 @@ function PostingsPage() {
                         지원자 심사
                       </Link>
                       <Link to={routes.editPosting(project.id)}>공고 수정</Link>
-                      {!projectApi && state === "open" && (
+                      {!projectApi && postingStatus === "open" && (
                         <button
                           type="button"
                           onClick={(event) => {
                             event.currentTarget.closest("details").open = false;
-                            setClosing(project);
+                            setPostingToClose(project);
                           }}
                         >
                           모집 마감
@@ -352,7 +380,7 @@ function PostingsPage() {
                           onClick={(event) => {
                             event.currentTarget.closest("details").open = false;
                             setDeleteError("");
-                            setDeletingProject(project);
+                            setPostingToDelete(project);
                           }}
                         >
                           공고 삭제
@@ -365,14 +393,14 @@ function PostingsPage() {
             </ul>
           ) : (
             <p className="creator-empty">
-              {postings.length
+              {postingRows.length
                 ? "조건에 맞는 공고가 없어요."
                 : "등록한 공고가 아직 없어요."}
             </p>
           ))}
       </section>
 
-      {nextReview && (
+      {nextPostingToReview && (
         <aside className="creator-review-notice">
           <span>
             <FiClipboard aria-hidden="true" />
@@ -380,39 +408,42 @@ function PostingsPage() {
           <div>
             <strong>지원자 심사가 기다리고 있어요</strong>
             <p>
-              {nextReview.project.title} · 검토 대기 {nextReview.pending}명
+              {nextPostingToReview.project.title} · 검토 대기{" "}
+              {nextPostingToReview.pendingReviewCount}명
             </p>
           </div>
           <Link
             className="creator-secondary"
-            to={routes.reviewPosting(nextReview.project.id)}
+            to={routes.reviewPosting(nextPostingToReview.project.id)}
           >
             결과 검토하기
           </Link>
         </aside>
       )}
 
-      {closing && (
+      {postingToClose && (
         <WorkspaceDialog
           title="모집을 마감하시겠습니까?"
-          onDismiss={() => setClosing(null)}
+          onDismiss={() => setPostingToClose(null)}
         >
           <p>
-            {closing.title}의 새 지원을 받지 않아요. 받은 지원서는 계속 검토할
-            수 있어요.
+            {postingToClose.title}의 새 지원을 받지 않아요. 받은 지원서는 계속
+            검토할 수 있어요.
           </p>
           <div className="workspace-dialog-actions">
             <CommonButton
               variant="secondary"
               autoFocus
-              onClick={() => setClosing(null)}
+              onClick={() => setPostingToClose(null)}
             >
               취소
             </CommonButton>
             <CommonButton
               onClick={() => {
-                setWorkspace((current) => closePosting(current, closing.id));
-                setClosing(null);
+                setWorkspace((currentWorkspace) =>
+                  closePosting(currentWorkspace, postingToClose.id),
+                );
+                setPostingToClose(null);
               }}
             >
               마감하기
@@ -421,12 +452,12 @@ function PostingsPage() {
         </WorkspaceDialog>
       )}
 
-      {deletingProject && (
+      {postingToDelete && (
         <WorkspaceDialog
           title="공고를 삭제하시겠습니까?"
-          onDismiss={() => !deleting && setDeletingProject(null)}
+          onDismiss={() => !isDeleting && setPostingToDelete(null)}
         >
-          <p>‘{deletingProject.title}’ 공고를 삭제합니다.</p>
+          <p>‘{postingToDelete.title}’ 공고를 삭제합니다.</p>
           {deleteError && (
             <p className="workspace-form-error" role="alert">
               {deleteError}
@@ -436,15 +467,15 @@ function PostingsPage() {
             <CommonButton
               variant="secondary"
               autoFocus
-              disabled={deleting}
-              onClick={() => setDeletingProject(null)}
+              disabled={isDeleting}
+              onClick={() => setPostingToDelete(null)}
             >
               취소
             </CommonButton>
             <CommonButton
               variant="danger"
               className="creator-delete-button"
-              loading={deleting}
+              loading={isDeleting}
               onClick={confirmDeletion}
             >
               삭제하기

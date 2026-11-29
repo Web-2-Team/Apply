@@ -7,26 +7,31 @@ import {
 } from "./projectData.ts";
 import useRequest from "./useRequest.js";
 
-export default function useProjectDetail(projectId, { owned = false } = {}) {
+export default function useProjectDetail(projectId, { owned: isOwnerView = false } = {}) {
   const { projectApi, apiUserId, workspace } = useOutletContext();
-  const id = projectIdString(projectId);
-  const request = useMemo(() => {
-    if (!projectApi || !id) return null;
-    if (owned) {
-      return async (signal) =>
-        fromCreatedDetail(await projectApi.readCreated(id, { signal }), id);
-    }
-    return async (signal) =>
-      fromProjectDetail(await projectApi.read(id, { signal }), id, apiUserId);
-  }, [projectApi, id, apiUserId, owned]);
-  const { data, ...state } = useRequest(request);
+  const apiProjectId = projectIdString(projectId);
+  const loadProject = useMemo(() => {
+    if (!projectApi || !apiProjectId) return null;
 
-  return {
-    ...state,
-    project: projectApi
-      ? data
-      : workspace.projects.find(
-          (project) => project.id === projectId && (!owned || project.managed),
-        ),
-  };
+    // 공고 관리 화면에서는 로그인한 사용자가 등록한 공고의 상세를 조회한다.
+    if (isOwnerView) {
+      return async (signal) => {
+        const response = await projectApi.readCreated(apiProjectId, { signal });
+        return fromCreatedDetail(response, apiProjectId);
+      };
+    }
+
+    return async (signal) => {
+      const response = await projectApi.read(apiProjectId, { signal });
+      return fromProjectDetail(response, apiProjectId, apiUserId);
+    };
+  }, [projectApi, apiProjectId, apiUserId, isOwnerView]);
+  const { data: serverProject, ...requestState } = useRequest(loadProject);
+
+  if (projectApi) return { ...requestState, project: serverProject };
+
+  const demoProject = workspace.projects.find(
+    (project) => project.id === projectId && (!isOwnerView || project.managed),
+  );
+  return { ...requestState, project: demoProject };
 }

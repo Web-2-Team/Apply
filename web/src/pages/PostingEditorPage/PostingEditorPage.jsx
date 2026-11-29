@@ -23,34 +23,31 @@ import {
 import { routes } from "../../router/routes";
 import "./PostingEditorPage.styles.css";
 
-const fields = [
-  "title",
-  "description",
-  "overview",
-  "duration",
-  "deadline",
-  "applicationGuide",
-];
 const deadlineHours = Array.from({ length: 24 }, (_, hour) =>
   String(hour).padStart(2, "0"),
 );
 
-function readPosting(form, roleRows) {
-  const data = new FormData(form);
-  const titles = data.getAll("roleTitle");
-  const counts = data.getAll("roleMembers");
-  const deadlineHour = data.get("deadlineHour");
+function readPostingForm(form, roleRows) {
+  const formData = new FormData(form);
+  const readText = (fieldName) => String(formData.get(fieldName) ?? "").trim();
+  const roleTitles = formData.getAll("roleTitle");
+  const roleMemberCounts = formData.getAll("roleMembers");
+  const deadlineHour = formData.get("deadlineHour");
 
   return {
-    ...Object.fromEntries(
-      fields.map((field) => [field, String(data.get(field) ?? "").trim()]),
-    ),
+    title: readText("title"),
+    description: readText("description"),
+    overview: readText("overview"),
+    duration: readText("duration"),
+    deadline: readText("deadline"),
+    applicationGuide: readText("applicationGuide"),
     ...(deadlineHour !== null && { deadlineHour }),
-    categories: data.getAll("categories"),
+    categories: formData.getAll("categories"),
+    // 같은 순서로 제출되는 역할명과 인원에 화면의 역할 ID를 연결한다.
     roles: roleRows.map(({ id }, index) => ({
       id,
-      title: String(titles[index] ?? "").trim(),
-      members: String(counts[index] ?? "").trim(),
+      title: String(roleTitles[index] ?? "").trim(),
+      members: String(roleMemberCounts[index] ?? "").trim(),
     })),
   };
 }
@@ -66,37 +63,38 @@ function PostingEditor({
 }) {
   const navigate = useNavigate();
   const formRef = useRef(null);
-  const submitting = useRef(false);
-  const editorActive = useRef(false);
+  const saveRequestInProgress = useRef(false);
+  const isEditorMounted = useRef(false);
   const [preview, setPreview] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const draftKey = project?.id ?? "new";
-  const initial = workspace.postingDrafts?.[draftKey] ?? project ?? {};
+  const initialPosting = workspace.postingDrafts?.[draftKey] ?? project ?? {};
   const [roleRows, setRoleRows] = useState(() => {
-    const savedRoles = getProjectRoles(initial);
-    return savedRoles.length
-      ? savedRoles
-      : [
-          {
-            id: createLocalId(),
-            title: initial.roleTitle ?? "",
-            members: initial.members ?? 1,
-          },
-        ];
+    const savedRoles = getProjectRoles(initialPosting);
+    if (savedRoles.length > 0) return savedRoles;
+
+    return [
+      {
+        id: createLocalId(),
+        title: initialPosting.roleTitle ?? "",
+        members: initialPosting.members ?? 1,
+      },
+    ];
   });
-  const selectedCategories = getProjectCategories(initial);
+  const selectedCategories = getProjectCategories(initialPosting);
   const categoryOptions = [...new Set([...categories, ...selectedCategories])];
   const today = localDate();
   const minimumDeadline =
     project?.deadline && project.deadline < today ? project.deadline : today;
-  const action = project ? "공고 수정" : "공고 등록";
+  const submitButtonLabel = project ? "공고 수정" : "공고 등록";
 
+  // 저장이 끝나기 전에 화면을 떠났다면 오류 표시나 화면 이동을 하지 않는다.
   useLayoutEffect(() => {
-    editorActive.current = true;
+    isEditorMounted.current = true;
     return () => {
-      editorActive.current = false;
+      isEditorMounted.current = false;
     };
   }, []);
 
@@ -118,7 +116,7 @@ function PostingEditor({
 
   function saveDraft() {
     clearFeedback();
-    const draft = readPosting(formRef.current, roleRows);
+    const draft = readPostingForm(formRef.current, roleRows);
     if (!savePostingDraft(draftKey, draft)) {
       setError("브라우저에 초안을 저장하지 못했어요.");
       return;
@@ -126,54 +124,57 @@ function PostingEditor({
     setNotice("임시 저장했어요.");
   }
 
-  async function submitPosting(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
-    if (submitting.current) return;
+    if (saveRequestInProgress.current) return;
     clearFeedback();
-    const values = readPosting(event.currentTarget, roleRows);
-    if (!values.title || !values.description || !values.overview) {
+
+    const formValues = readPostingForm(event.currentTarget, roleRows);
+    if (!formValues.title || !formValues.description || !formValues.overview) {
       setError("프로젝트명, 한 줄 소개, 상세 내용을 입력해 주세요.");
       return;
     }
-    const roles = values.roles.map((role) => ({
+
+    const recruitmentRoles = formValues.roles.map((role) => ({
       ...role,
       members: Number(role.members),
     }));
-    if (
-      !roles.length ||
-      roles.some(
-        ({ title, members }) =>
-          !title || !Number.isInteger(members) || members < 1 || members > 100,
-      )
-    ) {
+    const hasInvalidRole = recruitmentRoles.some(
+      ({ title, members }) =>
+        !title || !Number.isInteger(members) || members < 1 || members > 100,
+    );
+    if (recruitmentRoles.length === 0 || hasInvalidRole) {
       setError(
         "모집 역할을 하나 이상 추가하고 역할명과 인원(1~100명)을 입력해 주세요.",
       );
       return;
     }
-    if (!projectApi && !values.categories.length) {
+
+    if (!projectApi && formValues.categories.length === 0) {
       setError("모집 분야를 하나 이상 선택해 주세요.");
       return;
     }
 
-    const posting = {
-      ...values,
-      roles,
-    };
+    const posting = { ...formValues, roles: recruitmentRoles };
     const submittedDraft = workspace.postingDrafts?.[draftKey];
+
     if (projectApi) {
-      submitting.current = true;
-      setSaving(true);
+      saveRequestInProgress.current = true;
+      setIsSaving(true);
       try {
-        const payload = toProjectPayload({
+        // 마감 시각은 시간 단위로 선택하므로 분과 초는 00으로 보낸다.
+        const requestBody = toProjectPayload({
           ...posting,
           deadlineMinute: "00",
           deadlineSecond: "00",
         });
-        if (project) await projectApi.update(project.id, payload);
-        else await projectApi.create(payload);
+        if (project) {
+          await projectApi.update(project.id, requestBody);
+        } else {
+          await projectApi.create(requestBody);
+        }
       } catch (requestError) {
-        if (editorActive.current) {
+        if (isEditorMounted.current) {
           setError(
             requestError instanceof Error
               ? requestError.message
@@ -182,30 +183,37 @@ function PostingEditor({
         }
         return;
       } finally {
-        submitting.current = false;
-        if (editorActive.current) setSaving(false);
+        saveRequestInProgress.current = false;
+        if (isEditorMounted.current) setIsSaving(false);
       }
       projectList.reload();
       createdList.reload();
     }
 
-    const postingId = projectApi ? null : (project?.id ?? createLocalId());
-    setWorkspace((current) => {
-      const updated = projectApi
-        ? current
-        : savePosting(current, { ...posting, id: postingId });
-      if (!projectApi && updated === current) return current;
+    const localPostingId = projectApi ? null : (project?.id ?? createLocalId());
+    setWorkspace((currentWorkspace) => {
+      let updatedWorkspace = currentWorkspace;
+      if (!projectApi) {
+        updatedWorkspace = savePosting(currentWorkspace, {
+          ...posting,
+          id: localPostingId,
+        });
+        if (updatedWorkspace === currentWorkspace) return currentWorkspace;
+      }
+
+      // 요청을 기다리는 동안 새로 저장한 초안은 지우지 않는다.
       if (
         !submittedDraft ||
-        updated.postingDrafts?.[draftKey] !== submittedDraft
+        updatedWorkspace.postingDrafts?.[draftKey] !== submittedDraft
       ) {
-        return updated;
+        return updatedWorkspace;
       }
-      const postingDrafts = { ...current.postingDrafts };
+      const postingDrafts = { ...currentWorkspace.postingDrafts };
       delete postingDrafts[draftKey];
-      return { ...updated, postingDrafts };
+      return { ...updatedWorkspace, postingDrafts };
     });
-    if (editorActive.current) navigate(routes.postings);
+
+    if (isEditorMounted.current) navigate(routes.postings);
   }
 
   return (
@@ -213,18 +221,18 @@ function PostingEditor({
       <form
         ref={formRef}
         className="posting-editor-form"
-        onSubmit={submitPosting}
+        onSubmit={handleSubmit}
         onChange={clearFeedback}
       >
         <fieldset
           className="posting-editor-fields"
           aria-label="공고 정보"
-          disabled={saving}
+          disabled={isSaving}
         >
           <CommonInput
             label="프로젝트명 *"
             name="title"
-            defaultValue={initial.title}
+            defaultValue={initialPosting.title}
             placeholder="예: AI 기반 동네 상권 분석 대시보드"
             maxLength={100}
             required
@@ -232,7 +240,7 @@ function PostingEditor({
           <CommonInput
             label="한 줄 소개 *"
             name="description"
-            defaultValue={initial.description}
+            defaultValue={initialPosting.description}
             placeholder="프로젝트의 목표와 함께할 이유를 적어 주세요."
             maxLength={180}
             required
@@ -242,7 +250,9 @@ function PostingEditor({
             <textarea
               className="common-input-field"
               name="overview"
-              defaultValue={initial.overview ?? initial.description}
+              defaultValue={
+                initialPosting.overview ?? initialPosting.description
+              }
               placeholder="프로젝트 목표, 진행 방식, 기대 결과를 소개해 주세요."
               maxLength={2000}
               required
@@ -307,7 +317,7 @@ function PostingEditor({
               <CommonInput
                 label="프로젝트 기간"
                 name="duration"
-                defaultValue={initial.duration}
+                defaultValue={initialPosting.duration}
                 placeholder="예: 8주"
                 maxLength={60}
               />
@@ -317,7 +327,7 @@ function PostingEditor({
               name="deadline"
               type="date"
               min={minimumDeadline}
-              defaultValue={initial.deadline}
+              defaultValue={initialPosting.deadline}
               required
             />
             {projectApi && (
@@ -326,7 +336,7 @@ function PostingEditor({
                 <select
                   className="common-input-field"
                   name="deadlineHour"
-                  defaultValue={initial.deadlineHour || "23"}
+                  defaultValue={initialPosting.deadlineHour || "23"}
                   required
                 >
                   {deadlineHours.map((hour) => (
@@ -344,7 +354,7 @@ function PostingEditor({
               <textarea
                 className="common-input-field posting-editor-guide"
                 name="applicationGuide"
-                defaultValue={initial.applicationGuide}
+                defaultValue={initialPosting.applicationGuide}
                 placeholder="지원자가 알아야 할 내용과 결과 안내 일정을 입력하세요."
                 maxLength={1000}
               />
@@ -360,15 +370,17 @@ function PostingEditor({
           <CommonButton
             variant="secondary"
             className="creator-secondary"
-            disabled={saving}
-            onClick={() => setPreview(readPosting(formRef.current, roleRows))}
+            disabled={isSaving}
+            onClick={() =>
+              setPreview(readPostingForm(formRef.current, roleRows))
+            }
           >
             미리보기
           </CommonButton>
           <CommonButton
             variant="secondary"
             className="creator-secondary"
-            disabled={saving}
+            disabled={isSaving}
             onClick={saveDraft}
           >
             임시 저장
@@ -376,9 +388,9 @@ function PostingEditor({
           <CommonButton
             type="submit"
             className="creator-primary"
-            loading={saving}
+            loading={isSaving}
           >
-            {action}
+            {submitButtonLabel}
           </CommonButton>
           <span role="status">{notice}</span>
         </div>

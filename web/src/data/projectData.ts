@@ -1,4 +1,4 @@
-const roleLabels = new Map([
+const roleLabelsByCode = new Map([
   ["FE", "프론트엔드"],
   ["BE", "백엔드"],
 ]);
@@ -31,18 +31,22 @@ function invalidProjectData() {
   return new Error("서버에서 받은 공고 형식을 확인할 수 없어요.");
 }
 
-function readDeadline(value: unknown) {
-  if (typeof value !== "string") throw invalidProjectData();
-  const parts =
-    /^(\d{4}-\d{2}-\d{2})-([01]\d|2[0-3])$/.exec(value) ??
-    /^(\d{4}-\d{2}-\d{2}) ([01]\d|2[0-3]):([0-5]\d):([0-5]\d)$/.exec(value);
-  if (!parts) throw invalidProjectData();
-  const [, deadline, deadlineHour, deadlineMinute, deadlineSecond] = parts;
-  return {
-    deadline,
-    deadlineHour,
-    ...(deadlineMinute !== undefined && { deadlineMinute, deadlineSecond }),
-  };
+function readDeadline(rawDeadline: unknown) {
+  if (typeof rawDeadline !== "string") throw invalidProjectData();
+
+  // 기존 응답은 시까지만 제공하고 새 응답은 분과 초까지 제공한다.
+  const hourOnlyMatch =
+    /^(\d{4}-\d{2}-\d{2})-([01]\d|2[0-3])$/.exec(rawDeadline);
+  if (hourOnlyMatch) {
+    const [, deadline, deadlineHour] = hourOnlyMatch;
+    return { deadline, deadlineHour };
+  }
+
+  const fullTimeMatch =
+    /^(\d{4}-\d{2}-\d{2}) ([01]\d|2[0-3]):([0-5]\d):([0-5]\d)$/.exec(rawDeadline);
+  if (!fullTimeMatch) throw invalidProjectData();
+  const [, deadline, deadlineHour, deadlineMinute, deadlineSecond] = fullTimeMatch;
+  return { deadline, deadlineHour, deadlineMinute, deadlineSecond };
 }
 
 function readProject(project: unknown, userId: string | null) {
@@ -77,50 +81,59 @@ export function fromProjectList(data: unknown, userId: string | null) {
 
 export function fromProjectDetail(
   data: unknown,
-  id: string,
+  requestedProjectId: string,
   userId: string | null,
 ) {
-  if (!isRecord(data) || !Array.isArray(data.project) || !Array.isArray(data.spec))
-    throw invalidProjectData();
-  const entry = data.project.find(
-    (project: unknown) =>
-      isRecord(project) && projectIdString(project["project-id"]) === id,
-  );
-  if (!entry) {
-    if (data.project.length === 0) return undefined;
+  if (!isRecord(data) || !Array.isArray(data.project) || !Array.isArray(data.spec)) {
     throw invalidProjectData();
   }
 
-  const project = readProject(entry, userId);
-  const roles = data.spec.map((role: unknown) => {
-    if (!isRecord(role)) throw invalidProjectData();
-    const id = projectIdString(role.id);
-    const spec = role["spec-name"];
-    const members = role["spec-size"];
+  // 빈 목록은 조회 결과 없음으로 처리한다. 목록에 값이 있다면 요청한 공고가 포함되어야 한다.
+  if (data.project.length === 0) return undefined;
+  const projectEntry = data.project.find(
+    (project: unknown) =>
+      isRecord(project) &&
+      projectIdString(project["project-id"]) === requestedProjectId,
+  );
+  if (!projectEntry) throw invalidProjectData();
+
+  const project = readProject(projectEntry, userId);
+  const roles = data.spec.map((roleEntry: unknown) => {
+    if (!isRecord(roleEntry)) throw invalidProjectData();
+    const roleId = projectIdString(roleEntry.id);
+    const roleProjectId = projectIdString(roleEntry["project-id"]);
+    const roleCode = roleEntry["spec-name"];
+    const memberCount = roleEntry["spec-size"];
     if (
-      !id ||
-      projectIdString(role["project-id"]) !== project.id ||
-      typeof spec !== "string" ||
-      !spec.trim() ||
-      typeof members !== "number" ||
-      !Number.isSafeInteger(members) ||
-      members < 1
+      !roleId ||
+      roleProjectId !== project.id ||
+      typeof roleCode !== "string" ||
+      !roleCode.trim() ||
+      !isValidMemberCount(memberCount)
     ) {
       throw invalidProjectData();
     }
-    return { id, title: roleLabels.get(spec) ?? spec, spec, members };
+    return {
+      id: roleId,
+      title: roleLabelsByCode.get(roleCode) ?? roleCode,
+      spec: roleCode,
+      members: memberCount,
+    };
   });
+  const categoryLabels = roles
+    .map(({ spec }) => roleLabelsByCode.get(spec))
+    .filter((label) => label !== undefined);
 
   return {
     ...project,
     roles,
-    categories: [
-      ...new Set(
-        roles.map(({ spec }) => roleLabels.get(spec)).filter((label) => label !== undefined),
-      ),
-    ],
+    categories: [...new Set(categoryLabels)],
     members: roles.reduce((total, role) => total + role.members, 0),
   };
+}
+
+function isValidMemberCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 }
 
 const postingStates = new Map<string, PostingState>([
@@ -172,37 +185,42 @@ export function fromCreatedList(data: unknown) {
   });
 }
 
-export function fromCreatedDetail(data: unknown, id: string) {
+export function fromCreatedDetail(data: unknown, requestedProjectId: string) {
   if (!Array.isArray(data) || data.length > 1) throw invalidProjectData();
   if (!data.length) return undefined;
   const entry: unknown = data[0];
   if (!isRecord(entry)) throw invalidProjectData();
   const project = readOwnedProject(entry);
+  const { desc: overview, spec: categoryCode, size: memberCountsByRole } = entry;
   if (
-    project.id !== id ||
-    typeof entry.desc !== "string" ||
-    typeof entry.spec !== "string" ||
-    !isRecord(entry.size) ||
-    Array.isArray(entry.size)
+    project.id !== requestedProjectId ||
+    typeof overview !== "string" ||
+    typeof categoryCode !== "string" ||
+    !isRecord(memberCountsByRole) ||
+    Array.isArray(memberCountsByRole)
   ) {
     throw invalidProjectData();
   }
 
-  const roles = Object.entries(entry.size).map(([spec, members]) => {
-    if (
-      !spec.trim() ||
-      typeof members !== "number" ||
-      !Number.isSafeInteger(members) ||
-      members < 1
-    ) {
-      throw invalidProjectData();
-    }
-    return { id: spec, spec, title: roleLabels.get(spec) ?? spec, members };
-  });
+  // 공고 관리 응답의 역할별 모집 인원을 화면에서 쓰는 역할 목록으로 바꾼다.
+  const roles = Object.entries(memberCountsByRole).map(
+    ([roleCode, memberCount]) => {
+      if (!roleCode.trim() || !isValidMemberCount(memberCount)) {
+        throw invalidProjectData();
+      }
+      return {
+        id: roleCode,
+        spec: roleCode,
+        title: roleLabelsByCode.get(roleCode) ?? roleCode,
+        members: memberCount,
+      };
+    },
+  );
+  const categoryLabel = roleLabelsByCode.get(categoryCode) ?? categoryCode;
   return {
     ...project,
-    overview: entry.desc,
-    categories: entry.spec.trim() ? [roleLabels.get(entry.spec) ?? entry.spec] : [],
+    overview,
+    categories: categoryCode.trim() ? [categoryLabel] : [],
     roles,
     members: roles.reduce((total, role) => total + role.members, 0),
   };
@@ -258,22 +276,29 @@ export function toProjectPayload(posting: PostingInput) {
   ) {
     throw new Error("지원 마감 날짜와 시간을 선택해 주세요.");
   }
-  const roleEntries = roles.map(({ title, members }): [string, number] => [
+  const memberCountEntries = roles.map(({ title, members }): [string, number] => [
     title.trim(),
     members,
   ]);
-  if (new Set(roleEntries.map(([spec]) => spec)).size !== roleEntries.length) {
+  const uniqueRoleCodes = new Set(
+    memberCountEntries.map(([roleCode]) => roleCode),
+  );
+  // 같은 역할이 있으면 객체로 바꿀 때 앞의 모집 인원이 덮어써지므로 저장을 중단한다.
+  if (uniqueRoleCodes.size !== memberCountEntries.length) {
     throw new Error("같은 모집 역할을 한 번만 입력해 주세요.");
   }
+
+  const hasMinuteOrSecond =
+    deadlineMinute !== undefined || deadlineSecond !== undefined;
+  const deadlineForRequest = hasMinuteOrSecond
+    ? `${deadline} ${deadlineHour}:${deadlineMinute ?? "00"}:${deadlineSecond ?? "00"}`
+    : `${deadline}-${deadlineHour}`;
 
   return {
     title,
     subtitle: description,
     desc: overview,
-    spec: Object.fromEntries(roleEntries),
-    deadline:
-      deadlineMinute === undefined && deadlineSecond === undefined
-        ? `${deadline}-${deadlineHour}`
-        : `${deadline} ${deadlineHour}:${deadlineMinute ?? "00"}:${deadlineSecond ?? "00"}`,
+    spec: Object.fromEntries(memberCountEntries),
+    deadline: deadlineForRequest,
   };
 }

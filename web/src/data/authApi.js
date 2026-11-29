@@ -1,6 +1,6 @@
 import { projectIdString } from "./projectData.ts";
 
-const errors = {
+const messagesByPathAndStatus = {
   "/login": {
     400: "이메일 또는 비밀번호를 확인해 주세요.",
     401: "이메일 또는 비밀번호를 확인해 주세요.",
@@ -20,13 +20,13 @@ const errors = {
   },
 };
 
-const invalidSession =
+const invalidSessionMessage =
   "로그인 응답에서 액세스 토큰과 사용자 ID를 확인할 수 없어요.";
 
 export function createAuthApi({ baseUrl, fetcher = globalThis.fetch }) {
   const authUrl = `${baseUrl.trim().replace(/\/+$/, "")}/auth`;
 
-  async function post(path, body, signal) {
+  async function postJson(path, requestBody, signal) {
     let response;
     try {
       response = await fetcher(`${authUrl}${path}`, {
@@ -35,7 +35,7 @@ export function createAuthApi({ baseUrl, fetcher = globalThis.fetch }) {
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify(body),
+        body: JSON.stringify(requestBody),
         signal,
       });
     } catch (error) {
@@ -43,51 +43,49 @@ export function createAuthApi({ baseUrl, fetcher = globalThis.fetch }) {
       throw new Error("인증 서버에 연결할 수 없어요. 다시 시도해 주세요.");
     }
 
-    if (!response.ok) {
-      throw new Error(
-        errors[path][response.status] ??
-          (response.status >= 500
-            ? "서버 오류가 발생했어요. 잠시 후 다시 시도해 주세요."
-            : `인증 요청을 처리하지 못했어요. (HTTP ${response.status})`),
-      );
-    }
+    if (response.ok) return response;
 
-    return response;
+    const status = response.status;
+    const errorMessage = messagesByPathAndStatus[path][status];
+    if (errorMessage) throw new Error(errorMessage);
+    if (status >= 500) throw new Error("서버 오류가 발생했어요. 잠시 후 다시 시도해 주세요.");
+    throw new Error(`인증 요청을 처리하지 못했어요. (HTTP ${status})`);
   }
 
   return {
     async login({ email, password }, { signal } = {}) {
-      const response = await post("/login", { email, password }, signal);
-      let data;
+      const response = await postJson("/login", { email, password }, signal);
+      let loginResult;
       try {
-        data = await response.json();
+        loginResult = await response.json();
       } catch (error) {
         if (signal?.aborted) throw error;
-        throw new Error(invalidSession);
+        throw new Error(invalidSessionMessage);
       }
 
-      const headerToken = /^Bearer\s+(.+)$/i.exec(
+      // 로그인 토큰은 응답 본문에서 먼저 찾고, 없으면 인증 헤더를 확인한다.
+      const tokenFromHeader = /^Bearer\s+(.+)$/i.exec(
         response.headers.get("Authorization") ?? "",
       )?.[1];
-      const token = data?.accessToken ?? data?.["access-token"] ?? headerToken;
-      const userId = projectIdString(data?.userId ?? data?.["user-id"]);
-      if (typeof token !== "string" || !token.trim() || !userId) {
-        throw new Error(invalidSession);
+      const accessToken = loginResult?.accessToken ?? loginResult?.["access-token"] ?? tokenFromHeader;
+      const userId = projectIdString(loginResult?.userId ?? loginResult?.["user-id"]);
+      if (typeof accessToken !== "string" || !accessToken.trim() || !userId) {
+        throw new Error(invalidSessionMessage);
       }
 
-      return { accessToken: token.trim(), userId };
+      return { accessToken: accessToken.trim(), userId };
     },
 
     async signup({ name, number, email, password, major }, { signal } = {}) {
-      await post("/signin", { name, number, email, password, major }, signal);
+      await postJson("/signin", { name, number, email, password, major }, signal);
     },
 
     async sendCode(email, { signal } = {}) {
-      await post("/signin/email", { email }, signal);
+      await postJson("/signin/email", { email }, signal);
     },
 
     async verifyCode(email, code, { signal } = {}) {
-      await post("/signin/email_code", { email, code }, signal);
+      await postJson("/signin/email_code", { email, code }, signal);
     },
   };
 }
