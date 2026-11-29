@@ -1,4 +1,4 @@
-const db = require("../config/mysql");
+const db = require("../../config/mysql");
 const conn = db.init();
 db.connect(conn);
 
@@ -8,23 +8,19 @@ async function signin(req,res){
     const new_user = req.body;
     
     //비밀번호 혜싱
-    const hashed = await hashing(new_user.password, 13);
+    let hashed;
+    try {
+        hashed = await hashing(new_user.password);
+    } catch (err) {
+        console.error(err);
+        return res.status(500).json({ message: "회원가입 실패" });
+    }
 
 
     conn.query(
         "INSERT INTO table_user (name, email, password, major, number) VALUES (?, ?,?,?,?)",
         [new_user.name,new_user.email,hashed,new_user.major,new_user.number],
-        function(err, re){
-            conn.query(
-    "INSERT INTO table_user (name, email, password, major, number) VALUES (?, ?, ?, ?, ?)",
-    [
-        new_user.name,
-        new_user.email,
-        hashed,
-        new_user.major,
-        new_user.number
-    ],
-    function (err, result) {
+        function (err, result) {
         if (err) {
             console.error(err);
             return res.status(500).json({
@@ -37,9 +33,7 @@ async function signin(req,res){
         });
     }
 );
-        }
-    );
 }
 
-module.exports = signin;
+module.exports = { signin };
 
