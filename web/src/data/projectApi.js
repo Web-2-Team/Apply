@@ -1,7 +1,9 @@
 import { projectIdString } from "./projectData.js";
 
+// 인증이 필요한 요청에서 세션이 없을 때 사용할 공통 메시지이다.
 const loginRequiredMessage = "로그인이 필요합니다. 다시 로그인해 주세요.";
 
+// 각 기능의 400 오류를 화면에 맞는 메시지로 변환한다.
 const badRequestMessages = {
   updateProfile: "프로필 입력값을 확인해 주세요.",
   create: "제목, 한 줄 소개, 내용과 모집 정보를 확인해 주세요.",
@@ -11,6 +13,7 @@ const badRequestMessages = {
   decide: "본인이 작성한 공고의 지원자만 심사할 수 있습니다.",
 };
 
+// 지원 API가 내려주는 업무 오류 코드를 사용자 메시지로 변환한다.
 const applicationErrorMessages = {
   OWN_PROJECT: "본인이 작성한 공고에는 지원할 수 없습니다.",
   INVALID_MAJOR: "현재 모집 중인 직군을 다시 선택해 주세요.",
@@ -19,6 +22,7 @@ const applicationErrorMessages = {
 
 export class ProjectApiError extends Error {
   constructor(message, { status = null, code, cause } = {}) {
+    // 기본 Error에 HTTP 상태와 업무 코드를 추가한다.
     super(message, { cause });
     this.name = "ProjectApiError";
     this.status = status;
@@ -27,6 +31,7 @@ export class ProjectApiError extends Error {
 }
 
 function createResponseError(status, operation) {
+  // 서버 상태 코드를 기능별 ProjectApiError로 바꾼다.
   if (operation === "updateProfile" && status === 409) {
     return new ProjectApiError("이미 사용 중인 이메일이에요.", { status });
   }
@@ -79,6 +84,7 @@ function createResponseError(status, operation) {
 }
 
 function validatePathId(rawId) {
+  // URL에 넣을 ID는 양의 정수만 허용한다.
   const pathId = String(rawId);
   if (
     (typeof rawId === "number" && !Number.isSafeInteger(rawId)) ||
@@ -98,6 +104,7 @@ export function createProjectApi({
   onSessionChanged,
   fetcher = globalThis.fetch,
 }) {
+  // API 주소 끝의 슬래시를 제거해 경로를 일정하게 만든다.
   const apiUrl = baseUrl.trim().replace(/\/+$/, "");
 
   async function request(
@@ -106,8 +113,9 @@ export function createProjectApi({
     path,
     { payload, query, signal, requiresLogin = method !== "GET" } = {},
   ) {
-    // 공개 조회는 익명으로 허용하고, 내 공고와 지원 내역 조회에는 로그인을 요구한다.
+    // GET 공개 조회 외의 요청은 기본적으로 로그인을 요구한다.
     const session = requiresLogin ? await getSession() : null;
+    // 세션 사용자 ID는 서버가 요청 계정을 확인할 때 사용할 값이다.
     const expectedUserId = projectIdString(session?.userId);
     if (requiresLogin && !expectedUserId) {
       throw new ProjectApiError(loginRequiredMessage, {
@@ -116,18 +124,21 @@ export function createProjectApi({
       });
     }
 
+    // 모든 응답을 JSON으로 받도록 요청 헤더를 설정한다.
     const headers = { Accept: "application/json" };
     if (requiresLogin) headers["X-Expected-User-Id"] = expectedUserId;
-    // 서버는 브라우저가 보낸 세션 쿠키에서 로그인 사용자를 확인한다.
+    // 서버는 쿠키의 실제 세션과 헤더의 사용자 ID를 함께 확인한다.
     const requestOptions = { method, headers, signal, credentials: "include" };
     if (payload !== undefined) {
       headers["Content-Type"] = "application/json";
       requestOptions.body = JSON.stringify(payload);
     }
 
+    // query 객체를 URL 쿼리 문자열로 변환한다.
     const queryString = query ? `?${new URLSearchParams(query)}` : "";
     let response;
     try {
+      // 실제 HTTP 요청을 실행한다.
       response = await fetcher(
         `${apiUrl}${path}${queryString}`,
         requestOptions,
@@ -143,6 +154,7 @@ export function createProjectApi({
       );
     }
 
+    // 4xx/5xx 응답은 세션 변경 알림과 사용자 오류로 변환한다.
     if (!response.ok) {
       const notifySession =
         response.status === 401
@@ -173,7 +185,7 @@ export function createProjectApi({
       throw createResponseError(response.status, operation);
     }
 
-    // 조회 요청의 성공 응답만 JSON으로 읽고, 저장 요청의 빈 응답도 그대로 성공 처리한다.
+    // 조회 요청은 JSON을 읽고 저장 요청의 빈 응답은 성공으로 끝낸다.
     if (method !== "GET") return;
 
     try {
