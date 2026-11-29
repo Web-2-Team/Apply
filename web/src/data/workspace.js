@@ -218,7 +218,9 @@ export function loadWorkspace(accountStorageKey) {
       );
       const hasOldDemoData =
         storedWorkspace.applications.some(({ id }) => id === "sample-2") &&
-        !storedWorkspace.applications.some(({ isReviewSample }) => isReviewSample);
+        !storedWorkspace.applications.some(
+          ({ isReviewSample }) => isReviewSample,
+        );
       const applications =
         hasDemoPosting && hasOldDemoData
           ? [...sampleReviewApplications(), ...storedWorkspace.applications]
@@ -308,7 +310,9 @@ export function addApplication(workspace, application) {
 
 export function savePosting(workspace, posting) {
   if (workspace.mode !== "publisher") return workspace;
-  const existingPosting = workspace.projects.find(({ id }) => id === posting.id);
+  const existingPosting = workspace.projects.find(
+    ({ id }) => id === posting.id,
+  );
   if (existingPosting && !existingPosting.managed) return workspace;
   if (Array.isArray(posting.categories) && posting.categories.length === 0)
     return workspace;

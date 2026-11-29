@@ -12,7 +12,7 @@
   padding: 24px 60px 4px var(--application-padding);
   font-size: 22px;
   line-height: 1.35;
-  letter-spacing: -.03em;
+  letter-spacing: -0.03em;
 }
 
 .application-close {
@@ -79,8 +79,13 @@
   overflow-wrap: anywhere;
 }
 
-.application-project-summary strong { font-size: 14px; }
-.application-project-summary div > span { color: var(--secondary); font-size: 12px; }
+.application-project-summary strong {
+  font-size: 14px;
+}
+.application-project-summary div > span {
+  color: var(--secondary);
+  font-size: 12px;
+}
 
 .application-deadline {
   flex: none;
@@ -100,7 +105,9 @@
   font-weight: 650;
 }
 
-.application-required { color: var(--brand); }
+.application-required {
+  color: var(--brand);
+}
 
 .application-optional {
   margin-inline-start: 4px;
@@ -128,7 +135,9 @@
 }
 
 .application-form-field textarea::placeholder,
-.application-link-field input::placeholder { color: var(--secondary); }
+.application-link-field input::placeholder {
+  color: var(--secondary);
+}
 
 .application-form-field textarea:focus,
 .application-link-field:focus-within {
@@ -146,7 +155,9 @@
   color: var(--secondary);
 }
 
-.application-link-field svg { flex: none; }
+.application-link-field svg {
+  flex: none;
+}
 
 .application-link-field input {
   min-width: 0;
@@ -177,10 +188,19 @@
   background: var(--surface);
 }
 
-.application-form-actions .common-button { min-height: 38px; gap: 6px; }
+.application-form-actions .common-button {
+  min-height: 38px;
+  gap: 6px;
+}
 
 @media (max-width: 480px) {
-  .workspace-dialog.project-application-dialog { --application-padding: 16px; }
-  .application-form-body { gap: 12px; }
-  .application-form-field textarea { min-height: 78px; }
+  .workspace-dialog.project-application-dialog {
+    --application-padding: 16px;
+  }
+  .application-form-body {
+    gap: 12px;
+  }
+  .application-form-field textarea {
+    min-height: 78px;
+  }
 }

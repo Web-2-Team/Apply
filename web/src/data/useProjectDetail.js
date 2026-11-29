@@ -7,7 +7,10 @@ import {
 } from "./projectData.ts";
 import useRequest from "./useRequest.js";
 
-export default function useProjectDetail(projectId, { owned: isOwnerView = false } = {}) {
+export default function useProjectDetail(
+  projectId,
+  { owned: isOwnerView = false } = {},
+) {
   const { projectApi, apiUserId, workspace } = useOutletContext();
   const apiProjectId = projectIdString(projectId);
   const loadProject = useMemo(() => {

@@ -88,7 +88,8 @@ function ApplicantReview({ project, applications, onDecision, remote }) {
         </div>
         <p>
           <span>
-            지원자 {remote ? project.applicantCount : applications.length}명 ·{" "}
+            지원자 {remote ? project.applicantCount : applications.length}명
+            ·{" "}
           </span>
           모집 {project.members}명
         </p>

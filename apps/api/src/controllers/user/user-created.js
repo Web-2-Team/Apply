@@ -1,40 +1,34 @@
 const db = require("../../config/mysql");
-const session = require("../../middlewares/auth/session-middle");
 const conn = db.init();
 db.connect(conn);
 
-async function userCreatedAll(req, res) {
-    let userId;
-    try {
-        userId = await session.is_session(req.cookies?.session);
-    } catch (e) {
-        console.error(e);
-        return res.status(500).send("세션 조회 실패");
-    }
-    if (userId === null) {
-        return res.status(401).send("로그인이 필요합니다.")
-    }
-    conn.query("SELECT * FROM table_project WHERE user_id = ?", [userId], function (err, result) {
-        if (err) {
-            console.error(err);
-            return res.status(500).send("조회 실패");
+// 지원자가 없는 공고도 목록과 상세에 포함하고 지원자 수를 0으로 반환한다.
+const projectWithApplicantCount = `SELECT project.*, COALESCE(applicants.total, 0) AS applicant
+    FROM table_project AS project
+    LEFT JOIN (
+        SELECT project_id, COUNT(*) AS total
+        FROM table_applied_project
+        GROUP BY project_id
+    ) AS applicants ON applicants.project_id = project.project_id`;
+
+function userCreatedAll(req, res) {
+    const userId = req.authenticatedUserId;
+    conn.query(
+        `${projectWithApplicantCount} WHERE project.user_id = ?`,
+        [userId],
+        function (err, rows) {
+            if (err) {
+                console.error(err);
+                return res.status(500).send("조회 실패");
+            }
+            res.json(rows);
         }
-        res.send(result);
-    });
+    );
 }
 
-async function userCreatedDetail(req, res) {
-    let userId;
-    try {
-        userId = await session.is_session(req.cookies?.session);
-    } catch (e) {
-        console.error(e);
-        return res.status(500).send("세션 조회 실패");
-    }
-    if (userId === null) {
-        return res.status(401).send("로그인이 필요합니다.")
-    }
-    conn.query("SELECT * FROM table_project WHERE project_id = ? AND user_id = ?", [req.params.projectId, userId], function (err, readResult) {
+function userCreatedDetail(req, res) {
+    const userId = req.authenticatedUserId;
+    conn.query(`${projectWithApplicantCount} WHERE project.project_id = ? AND project.user_id = ?`, [req.params.projectId, userId], function (err, readResult) {
         if (err) {
             console.error(err);
             return res.status(500).send("프로젝트 조회 실패");

@@ -24,7 +24,11 @@ app.set("host", process.env.DB_HOST)
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({extended: false}));
 
-app.use(cors());
+// 다른 오리진에서 개발할 때는 지정한 웹 주소에만 세션 쿠키를 허용한다.
+app.use(cors({
+  origin: process.env.WEB_ORIGIN || false,
+  credentials: true,
+}));
 
 app.use(logger('dev'));
 

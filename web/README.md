@@ -78,8 +78,11 @@ export default defineConfig([
 
 저장소 루트의 `web/.env.local`에 `VITE_PROJECT_API_BASE_URL`을 백엔드 기본 주소로 설정한 뒤 `web` 폴더에서 `yarn dev`를 실행합니다. 프런트엔드에서 같은 출처로 API를 제공할 때는 `/`를 사용합니다. 주소가 비어 있으면 데모로 실행합니다.
 
-- 로그인 성공 응답의 JSON에 `accessToken`과 `userId`가 필요합니다. `access-token`, `user-id` 또는 응답에서 읽을 수 있는 `Authorization: Bearer …` 헤더도 지원합니다. 쿠키만 사용하는 로그인 응답으로는 Bearer 토큰이 필요한 `/user` API를 호출할 수 없습니다.
-- 회원가입은 학교 이메일 인증 코드 요청 → 코드 검증 → 가입 순서로 진행합니다.
+- 로그인은 서버의 HttpOnly 세션 쿠키를 사용합니다. 새로고침하면 `GET /user/session`으로 로그인 상태를 확인합니다.
+- 로그인 후 보호된 공고·사용자 API에는 화면의 사용자 ID를 `X-Expected-User-Id`로 보냅니다. 서버는 쿠키로 인증한 계정과 비교하고, 계정이 바뀌었으면 `412`를 반환합니다.
+- 로컬에서 웹과 API가 다른 포트를 쓰면 API 실행 환경에 `WEB_ORIGIN=http://localhost:5173`을 설정하고, 웹 환경 파일에는 `VITE_PROJECT_API_BASE_URL=http://localhost:3000`을 지정합니다. 쿠키가 전송되도록 두 주소의 호스트는 모두 `localhost`로 맞춥니다.
+- 회원가입 화면은 학교 이메일 인증을 요구합니다. 이 저장소의 백엔드에는 코드 발송(`/auth/signin/email`)과 검증(`/auth/signin/email_code`) 라우트가 아직 없어 가입 흐름을 완료하려면 두 라우트가 필요합니다.
 - 공고 관리의 목록과 상세는 `/user/created`, `/user/created/:projectId`를 사용합니다. 내 지원 현황은 `/user/apply`의 합격 여부를 표시합니다.
+- 공고 등록·수정은 JSON 본문에 `"major": {"FE": 2, "BE": 1}`을 보내고, 지원은 URL의 쿼리 값으로 `?major=FE`를 보냅니다.
 
-`VITE_PROJECT_API_BASE_URL`로 지정한 서버는 위 인증 경로와 `/project` 및 `/user` 경로를 모두 제공해야 합니다. 현재 저장소의 `apps/api`는 `/project`만 등록하므로, 별도 라우팅이나 백엔드가 없다면 이 주소로 사용할 수 없습니다. `/user/created`는 공고 배열(`project-id`, `title`, `subtitle`, `applicant`, `deadline`, `status`), `/user/created/:projectId`는 0개 또는 1개의 공고 배열(목록 필드에 `desc`, `spec`, `size` 포함), `/user/apply`는 지원 배열(`project-id`, `title`, `deadline`, `is-passed`)을 반환해야 합니다. `deadline`은 `YYYY-MM-DD HH:mm:ss` 또는 기존 `YYYY-MM-DD-HH` 형식이어야 하며, `is-passed`는 `null`, `true`/`1`, `false`/`0` 또는 이에 대응하는 문자열이어야 합니다.
+`/user/created`는 내 공고 목록과 공고별 지원자 수(`applicant`)를 반환합니다. `/user/created/:projectId`는 공고와 모집 직군을 `{ project, major }`로 반환합니다. `/user/apply`는 내가 지원한 직군(`major_name`)과 결과(`is_passed`)를 반환합니다. `is_passed`의 `null`은 검토 중, `1`은 합격, `0`은 불합격입니다.

@@ -60,12 +60,16 @@ function Login() {
     setIsLoggingIn(true);
     setErrorMessage("");
     try {
-      const newSession = await authApi.login(
+      const { userId } = await authApi.login(
         { email, password },
         { signal: requestController.signal },
       );
+      const newSession = await authApi.readSession({ signal: requestController.signal });
       // 화면을 떠난 뒤 응답이 도착해도 세션을 바꾸거나 다시 이동하지 않는다.
       if (requestController.signal.aborted) return;
+      if (newSession?.userId !== userId) {
+        throw new Error("로그인 쿠키를 확인할 수 없어요. 브라우저의 쿠키 설정을 확인해 주세요.");
+      }
       setProjectSession(newSession);
       navigate(loginDestination, { replace: true });
     } catch (requestError) {

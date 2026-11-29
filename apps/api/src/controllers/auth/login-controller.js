@@ -24,7 +24,7 @@ function login(req, res) {
                 maxAge: 60 * 60 * 1000,
                 path: "/"
             });
-            return res.status(200).json({ message: "로그인 성공" });
+            return res.status(200).json({ message: "로그인 성공", userId });
         }
     );
 }

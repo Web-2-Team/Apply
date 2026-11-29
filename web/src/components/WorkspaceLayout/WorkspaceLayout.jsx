@@ -27,6 +27,8 @@ import {
 import {
   getProjectSession,
   projectApiBaseUrl,
+  requestSessionRefresh,
+  setProjectSession,
   subscribeProjectSession,
 } from "../../data/session";
 import useRequest from "../../data/useRequest";
@@ -297,7 +299,14 @@ function WorkspaceLayout() {
       projectApiBaseUrl
         ? createProjectApi({
             baseUrl: projectApiBaseUrl,
+            // 저장 버튼은 해당 화면을 열었을 때의 계정으로 요청한다.
             getSession: () => session,
+            onUnauthorized: (requestSession) => {
+              if (getProjectSession() === requestSession) setProjectSession(null);
+            },
+            onSessionChanged: (requestSession) => {
+              if (getProjectSession() === requestSession) requestSessionRefresh();
+            },
           })
         : null,
     [session],

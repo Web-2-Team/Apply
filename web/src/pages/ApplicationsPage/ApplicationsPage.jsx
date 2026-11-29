@@ -14,7 +14,8 @@ function ApplicationDate({ application }) {
   }
   if (!application.deadline) return null;
 
-  const { deadline, deadlineHour, deadlineMinute, deadlineSecond } = application;
+  const { deadline, deadlineHour, deadlineMinute, deadlineSecond } =
+    application;
   const time =
     deadlineHour == null
       ? ""
@@ -112,7 +113,9 @@ function ApplicationsPage() {
                   >
                     공고 보기&nbsp; ›
                   </Link>
-                  <span className={`application-status${tone ? ` ${tone}` : ""}`}>
+                  <span
+                    className={`application-status${tone ? ` ${tone}` : ""}`}
+                  >
                     {label ?? "상태 확인 불가"}
                   </span>
                 </article>

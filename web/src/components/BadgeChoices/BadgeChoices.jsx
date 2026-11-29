@@ -1,4 +1,4 @@
-import './BadgeChoices.styles.css';
+import "./BadgeChoices.styles.css";
 
 function BadgeChoices({ label, name, options, defaultValues = [] }) {
   return (
@@ -9,7 +9,12 @@ function BadgeChoices({ label, name, options, defaultValues = [] }) {
       <div className="badge-choices-options">
         {options.map((option) => (
           <label className="badge-choice" key={option}>
-            <input type="checkbox" name={name} value={option} defaultChecked={defaultValues.includes(option)} />
+            <input
+              type="checkbox"
+              name={name}
+              value={option}
+              defaultChecked={defaultValues.includes(option)}
+            />
             <span>{option}</span>
           </label>
         ))}

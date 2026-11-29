@@ -162,12 +162,11 @@ function PostingEditor({
       saveRequestInProgress.current = true;
       setIsSaving(true);
       try {
-        // 마감 시각은 시간 단위로 선택하므로 분과 초는 00으로 보낸다.
-        const requestBody = toProjectPayload({
-          ...posting,
-          deadlineMinute: "00",
-          deadlineSecond: "00",
-        });
+        // 새로 정한 마감은 시간 단위로 저장하고 기존 마감은 그대로 둔다.
+        const requestBody = toProjectPayload(
+          { ...posting, deadlineMinute: "00", deadlineSecond: "00" },
+          project,
+        );
         if (project) {
           await projectApi.update(project.id, requestBody);
         } else {

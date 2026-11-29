@@ -1,19 +1,9 @@
 const db = require("../../config/mysql");
-const session = require("../../middlewares/auth/session-middle");
 const conn = db.init();
 db.connect(conn);
 
-async function projectDelete(req, res) {
-    let userId;
-    try {
-        userId = await session.is_session(req.cookies?.session);
-    } catch (e) {
-        console.error(e);
-        return res.status(500).send("세션 조회 실패");
-    }
-    if (userId === null) {
-        return res.status(401).send("로그인이 필요합니다.")
-    }
+function projectDelete(req, res) {
+    const userId = req.authenticatedUserId;
     conn.query("DELETE FROM table_project WHERE project_id = ? AND user_id = ?",
         [req.params.projectId, userId],
         function (err, result) {

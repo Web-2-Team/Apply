@@ -14,9 +14,10 @@ export default function useRequest(loadData) {
         const data = await loadData(controller.signal);
         response = { data };
       } catch (error) {
-        const message = error instanceof Error
-          ? error.message
-          : "공고 정보를 불러오지 못했어요.";
+        const message =
+          error instanceof Error
+            ? error.message
+            : "공고 정보를 불러오지 못했어요.";
         response = { error: message };
       }
 
@@ -30,7 +31,8 @@ export default function useRequest(loadData) {
   }, [loadData, reloadCount]);
 
   const isCurrentResponse =
-    lastResponse?.loadData === loadData && lastResponse?.reloadCount === reloadCount;
+    lastResponse?.loadData === loadData &&
+    lastResponse?.reloadCount === reloadCount;
   const currentResponse = isCurrentResponse ? lastResponse : null;
   return {
     data: currentResponse?.data,

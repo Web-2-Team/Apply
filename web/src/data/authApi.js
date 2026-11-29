@@ -21,63 +21,81 @@ const messagesByPathAndStatus = {
 };
 
 const invalidSessionMessage =
-  "로그인 응답에서 액세스 토큰과 사용자 ID를 확인할 수 없어요.";
+  "서버 응답에서 사용자 ID를 확인할 수 없어요.";
+
+async function readUserSession(response, signal) {
+  let sessionResult;
+  try {
+    sessionResult = await response.json();
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new Error(invalidSessionMessage);
+  }
+
+  const userId = projectIdString(sessionResult?.userId);
+  if (!userId) throw new Error(invalidSessionMessage);
+  return { userId };
+}
 
 export function createAuthApi({ baseUrl, fetcher = globalThis.fetch }) {
-  const authUrl = `${baseUrl.trim().replace(/\/+$/, "")}/auth`;
+  const apiUrl = baseUrl.trim().replace(/\/+$/, "");
 
-  async function postJson(path, requestBody, signal) {
-    let response;
+  async function request(path, options) {
     try {
-      response = await fetcher(`${authUrl}${path}`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify(requestBody),
-        signal,
+      return await fetcher(`${apiUrl}${path}`, {
+        ...options,
+        credentials: "include",
       });
     } catch (error) {
-      if (signal?.aborted) throw error;
+      if (options.signal?.aborted) throw error;
       throw new Error("인증 서버에 연결할 수 없어요. 다시 시도해 주세요.");
     }
+  }
+
+  async function postJson(path, requestBody, signal) {
+    const response = await request(`/auth${path}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(requestBody),
+      signal,
+    });
 
     if (response.ok) return response;
 
     const status = response.status;
     const errorMessage = messagesByPathAndStatus[path][status];
     if (errorMessage) throw new Error(errorMessage);
-    if (status >= 500) throw new Error("서버 오류가 발생했어요. 잠시 후 다시 시도해 주세요.");
+    if (status >= 500)
+      throw new Error("서버 오류가 발생했어요. 잠시 후 다시 시도해 주세요.");
     throw new Error(`인증 요청을 처리하지 못했어요. (HTTP ${status})`);
   }
 
   return {
     async login({ email, password }, { signal } = {}) {
       const response = await postJson("/login", { email, password }, signal);
-      let loginResult;
-      try {
-        loginResult = await response.json();
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        throw new Error(invalidSessionMessage);
-      }
+      return readUserSession(response, signal);
+    },
 
-      // 로그인 토큰은 응답 본문에서 먼저 찾고, 없으면 인증 헤더를 확인한다.
-      const tokenFromHeader = /^Bearer\s+(.+)$/i.exec(
-        response.headers.get("Authorization") ?? "",
-      )?.[1];
-      const accessToken = loginResult?.accessToken ?? loginResult?.["access-token"] ?? tokenFromHeader;
-      const userId = projectIdString(loginResult?.userId ?? loginResult?.["user-id"]);
-      if (typeof accessToken !== "string" || !accessToken.trim() || !userId) {
-        throw new Error(invalidSessionMessage);
-      }
-
-      return { accessToken: accessToken.trim(), userId };
+    async readSession({ signal } = {}) {
+      const response = await request("/user/session", {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        signal,
+      });
+      if (response.status === 401) return null;
+      if (!response.ok) throw new Error("로그인 상태를 확인하지 못했어요.");
+      return readUserSession(response, signal);
     },
 
     async signup({ name, number, email, password, major }, { signal } = {}) {
-      await postJson("/signin", { name, number, email, password, major }, signal);
+      await postJson(
+        "/signin",
+        { name, number, email, password, major },
+        signal,
+      );
     },
 
     async sendCode(email, { signal } = {}) {

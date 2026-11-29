@@ -10,6 +10,12 @@ const badRequestMessages = {
   decide: "본인이 작성한 공고의 지원자만 심사할 수 있습니다.",
 };
 
+const applicationErrorMessages = {
+  OWN_PROJECT: "본인이 작성한 공고에는 지원할 수 없습니다.",
+  INVALID_MAJOR: "현재 모집 중인 직군을 다시 선택해 주세요.",
+  APPLICATION_CLOSED: "모집이 마감되어 지원할 수 없어요.",
+};
+
 export class ProjectApiError extends Error {
   constructor(message, { status = null, code, cause } = {}) {
     super(message, { cause });
@@ -21,11 +27,20 @@ export class ProjectApiError extends Error {
 
 function createResponseError(status, operation) {
   if (status === 401)
-    return new ProjectApiError(loginRequiredMessage, { status, code: "AUTH_REQUIRED" });
+    return new ProjectApiError(loginRequiredMessage, {
+      status,
+      code: "AUTH_REQUIRED",
+    });
   if (status === 409 && operation === "apply") {
     return new ProjectApiError("이미 지원한 공고입니다.", {
       status,
       code: "ALREADY_APPLIED",
+    });
+  }
+  if (status === 412) {
+    return new ProjectApiError("로그인 계정이 변경되었어요. 계정을 확인한 뒤 다시 시도해 주세요.", {
+      status,
+      code: "SESSION_CHANGED",
     });
   }
   if (status === 400) {
@@ -36,7 +51,9 @@ function createResponseError(status, operation) {
   }
   if (status === 404) {
     const missingItem = operation === "decide" ? "공고 또는 지원자" : "공고";
-    return new ProjectApiError(`${missingItem}를 찾을 수 없습니다.`, { status });
+    return new ProjectApiError(`${missingItem}를 찾을 수 없습니다.`, {
+      status,
+    });
   }
   if (status >= 500) {
     return new ProjectApiError(
@@ -65,6 +82,8 @@ function validatePathId(rawId) {
 export function createProjectApi({
   baseUrl = "",
   getSession = () => null,
+  onUnauthorized,
+  onSessionChanged,
   fetcher = globalThis.fetch,
 }) {
   const apiUrl = baseUrl.trim().replace(/\/+$/, "");
@@ -77,18 +96,13 @@ export function createProjectApi({
       payload,
       query,
       signal,
-      includeUserId = false,
       requiresLogin = method !== "GET",
     } = {},
   ) {
-    const session = await getSession();
-    const accessToken = session?.accessToken?.trim();
-    const sessionUserId = includeUserId ? projectIdString(session?.userId) : null;
-    const missingToken = requiresLogin && !accessToken;
-    const missingUserId = includeUserId && !sessionUserId;
-
     // 공개 조회는 익명으로 허용하고, 내 공고와 지원 내역 조회에는 로그인을 요구한다.
-    if (missingToken || missingUserId) {
+    const session = requiresLogin ? await getSession() : null;
+    const expectedUserId = projectIdString(session?.userId);
+    if (requiresLogin && !expectedUserId) {
       throw new ProjectApiError(loginRequiredMessage, {
         status: 401,
         code: "AUTH_REQUIRED",
@@ -96,20 +110,21 @@ export function createProjectApi({
     }
 
     const headers = { Accept: "application/json" };
-    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-    const requestOptions = { method, headers, signal };
-
-    // 등록과 지원에 필요한 사용자 ID는 로그인 세션에서 가져와 요청 본문에 넣는다.
-    const requestBody = includeUserId ? { ...payload, userId: sessionUserId } : payload;
-    if (requestBody !== undefined) {
+    if (requiresLogin) headers["X-Expected-User-Id"] = expectedUserId;
+    // 서버는 브라우저가 보낸 세션 쿠키에서 로그인 사용자를 확인한다.
+    const requestOptions = { method, headers, signal, credentials: "include" };
+    if (payload !== undefined) {
       headers["Content-Type"] = "application/json";
-      requestOptions.body = JSON.stringify(requestBody);
+      requestOptions.body = JSON.stringify(payload);
     }
 
     const queryString = query ? `?${new URLSearchParams(query)}` : "";
     let response;
     try {
-      response = await fetcher(`${apiUrl}${path}${queryString}`, requestOptions);
+      response = await fetcher(
+        `${apiUrl}${path}${queryString}`,
+        requestOptions,
+      );
     } catch (cause) {
       if (signal?.aborted || cause?.name === "AbortError") throw cause;
       throw new ProjectApiError(
@@ -121,7 +136,26 @@ export function createProjectApi({
       );
     }
 
-    if (!response.ok) throw createResponseError(response.status, operation);
+    if (!response.ok) {
+      const notifySession = response.status === 401
+        ? onUnauthorized
+        : response.status === 412 ? onSessionChanged : undefined;
+      if (requiresLogin && notifySession && !signal?.aborted) {
+        // 이전 세션으로 보낸 요청이 새로 로그인한 사용자의 상태를 지우지 않도록 한다.
+        if (await getSession() === session && !signal?.aborted) {
+          notifySession(session);
+        }
+      }
+      if (response.status === 400 && operation === "apply" &&
+          response.headers.get("content-type")?.includes("application/json")) {
+        const errorBody = await response.json().catch(() => null);
+        const code = typeof errorBody?.code === "string" ? errorBody.code : "";
+        if (Object.hasOwn(applicationErrorMessages, code)) {
+          throw new ProjectApiError(applicationErrorMessages[code], { status: 400, code });
+        }
+      }
+      throw createResponseError(response.status, operation);
+    }
 
     // 조회 요청의 성공 응답만 JSON으로 읽고, 저장 요청의 빈 응답도 그대로 성공 처리한다.
     if (method !== "GET") return;
@@ -139,28 +173,49 @@ export function createProjectApi({
   }
 
   return {
-    list: ({ signal } = {}) => request("list", "GET", "/project/read", { signal }),
+    list: ({ signal } = {}) =>
+      request("list", "GET", "/project/read", { signal }),
     read: async (projectId, { signal } = {}) =>
-      request("read", "GET", `/project/read/${validatePathId(projectId)}`, { signal }),
+      request("read", "GET", `/project/read/${validatePathId(projectId)}`, {
+        signal,
+      }),
     listCreated: ({ signal } = {}) =>
-      request("listCreated", "GET", "/user/created", { signal, requiresLogin: true }),
-    readCreated: async (projectId, { signal } = {}) =>
-      request("readCreated", "GET", `/user/created/${validatePathId(projectId)}`, {
+      request("listCreated", "GET", "/user/created", {
         signal,
         requiresLogin: true,
       }),
+    readCreated: async (projectId, { signal } = {}) =>
+      request(
+        "readCreated",
+        "GET",
+        `/user/created/${validatePathId(projectId)}`,
+        {
+          signal,
+          requiresLogin: true,
+        },
+      ),
     listApplied: ({ signal } = {}) =>
-      request("listApplied", "GET", "/user/apply", { signal, requiresLogin: true }),
-    create: (payload) =>
-      request("create", "POST", "/project/create", { payload, includeUserId: true }),
+      request("listApplied", "GET", "/user/apply", {
+        signal,
+        requiresLogin: true,
+      }),
+    create: ({ title, subtitle, desc, major, deadline }) =>
+      request("create", "POST", "/project/create", {
+        payload: { title, subtitle, desc, major, deadline },
+      }),
     update: async (projectId, payload) =>
-      request("update", "PUT", `/project/update/${validatePathId(projectId)}`, { payload }),
+      request("update", "PUT", `/project/update/${validatePathId(projectId)}`, {
+        payload,
+      }),
     remove: async (projectId) =>
-      request("remove", "DELETE", `/project/delete/${validatePathId(projectId)}`),
+      request(
+        "remove",
+        "DELETE",
+        `/project/delete/${validatePathId(projectId)}`,
+      ),
     apply: async (projectId, roleCode) =>
       request("apply", "POST", `/project/apply/${validatePathId(projectId)}`, {
-        query: { spec: roleCode },
-        includeUserId: true,
+        query: { major: roleCode },
       }),
     decide: async (projectId, applicantId, isAccepted) =>
       request(

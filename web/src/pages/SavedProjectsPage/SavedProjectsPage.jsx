@@ -58,17 +58,16 @@ function SavedProjectsPage() {
       .map(({ id, project }) => [id, project]),
   );
   const allProjectsById = new Map([...projectsById, ...detailProjectsById]);
-  const savedProjects = savedProjectIds
-    .map(
-      (id) =>
-        allProjectsById.get(id) ?? {
-          id,
-          title: "공고 정보를 불러올 수 없어요",
-          description: "다시 시도하거나 저장을 해제할 수 있어요.",
-          recruiting: false,
-          deadline: "",
-        },
-    );
+  const savedProjects = savedProjectIds.map(
+    (id) =>
+      allProjectsById.get(id) ?? {
+        id,
+        title: "공고 정보를 불러올 수 없어요",
+        description: "다시 시도하거나 저장을 해제할 수 있어요.",
+        recruiting: false,
+        deadline: "",
+      },
+  );
   const hasDetailErrors = projectDetails.data?.some(({ error }) => error);
 
   return (
@@ -95,10 +94,7 @@ function SavedProjectsPage() {
                 일부 공고 정보를 불러오지 못했어요. 저장을 해제하거나 다시
                 시도해 주세요.
               </p>
-              <CommonButton
-                variant="secondary"
-                onClick={projectDetails.reload}
-              >
+              <CommonButton variant="secondary" onClick={projectDetails.reload}>
                 다시 불러오기
               </CommonButton>
             </div>
