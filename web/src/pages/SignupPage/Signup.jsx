@@ -93,7 +93,7 @@ function Signup() {
   }
 
   function verifyCode() {
-    if (sentTo !== currentEmail) return;
+    if (sentTo.trim().toLowerCase() !== emailKey) return;
     if (!code.trim()) {
       setError("이메일로 받은 인증 코드를 입력해 주세요.");
       return;

@@ -167,8 +167,8 @@ function PostingEditor({
       try {
         const payload = toProjectPayload({
           ...posting,
-          deadlineMinute: project?.deadlineMinute,
-          deadlineSecond: project?.deadlineSecond,
+          deadlineMinute: "00",
+          deadlineSecond: "00",
         });
         if (project) await projectApi.update(project.id, payload);
         else await projectApi.create(payload);
