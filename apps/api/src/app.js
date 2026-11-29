@@ -1,5 +1,12 @@
+//===객체 선언===
+const app = express();
+const auth = authrouter();
+
 const createError = require('http-errors');
+//====객체 불러오기====
 const express = require('express');
+const authrouter = require('./router/auth-router.js');
+
 const path = require('path');
 const cookieParser = require('cookie-parser');
 const logger = require('morgan');
@@ -23,6 +30,8 @@ app.use(bodyParser.urlencoded({extended: false}));
 app.use(cors());
 
 app.use(logger('dev'));
+
+//===JSON 접근 설정===
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser());
@@ -46,4 +55,5 @@ app.use(function(err, req, res, next) {
   res.render('error');
 });
 
-module.exports = app;
+//===라우터 등록===
+app.use('/auth', auth);
