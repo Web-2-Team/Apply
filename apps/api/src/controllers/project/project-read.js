@@ -1,4 +1,4 @@
-const db = require("../config/mysql");
+const db = require("../../config/mysql");
 const conn = db.init();
 db.connect(conn);
 
@@ -13,14 +13,14 @@ function projectReadAll(req, res) {
 }
 
 function projectReadDetail(req, res) {
-    conn.query("SELECT * FROM table_project WHERE `project-id` = ?", [req.params.projectId], function (err, readResult) {
+    conn.query("SELECT * FROM table_project WHERE project_id = ?", [req.params.projectId], function (err, readResult) {
         if (err) {
             console.error(err);
             return res.status(500).send("프로젝트 조회 실패");
         }
 
 
-        conn.query("SELECT * FROM table_spec WHERE `project-id` = ?", [req.params.projectId], function (err, result) {
+        conn.query("SELECT * FROM table_major WHERE project_id = ?", [req.params.projectId], function (err, result) {
             if (err) {
                 console.error(err);
                 return res.status(500).send("직군 조회 실패");
@@ -28,7 +28,7 @@ function projectReadDetail(req, res) {
 
             res.json({
                 project: readResult,
-                spec: result
+                major: result
             });
         });
     });

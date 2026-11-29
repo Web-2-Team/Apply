@@ -1,5 +1,6 @@
 const { createHash } = require("node:crypto");
-const db = require("../config/mysql");
+const db = require("../../config/mysql");
+const session = require("../../middlewares/auth/session-middle");
 
 function isValidId(value) {
     return (typeof value === "number" && Number.isSafeInteger(value) && value > 0) ||
@@ -15,17 +16,28 @@ function query(conn, sql, params) {
     });
 }
 
-function projectApply(req, res) {
+async function projectApply(req, res) {
+    let userId;
+    try {
+        userId = await session.is_session(req.cookies?.session);
+    } catch (error) {
+        console.error(error);
+        return res.status(500).send("세션 조회 실패");
+    }
+    if (userId === null) {
+        return res.status(401).send("로그인이 필요합니다.");
+    }
+
     const projectId = req.params?.projectId;
-    const userId = req.body?.userId;
-    if (!isValidId(projectId) || !isValidId(userId)) {
+    const major = req.query?.major;
+    if (!isValidId(projectId) || !isValidId(userId) || typeof major !== "string" || !major.trim()) {
         return res.status(400).send("잘못된 신청 정보입니다.");
     }
 
-    return applyProject(projectId, userId, req.query?.spec, res);
+    return applyProject(projectId, userId, major, res);
 }
 
-async function applyProject(projectId, userId, spec, res) {
+async function applyProject(projectId, userId, major, res) {
     const lockName = createHash("sha256")
         .update(JSON.stringify([String(projectId), String(userId)]))
         .digest("hex");
@@ -54,7 +66,7 @@ async function applyProject(projectId, userId, spec, res) {
             lockAcquired = true;
             const rows = await query(
                 conn,
-                "SELECT 1 FROM table_applied_project WHERE `project-id` = ? AND `user-id` = ? LIMIT 1",
+                "SELECT 1 FROM table_applied_project WHERE project_id = ? AND user_id = ? LIMIT 1",
                 [projectId, userId]
             );
             if (rows.length > 0) {
@@ -64,8 +76,8 @@ async function applyProject(projectId, userId, spec, res) {
                 failureMessage = "신청 실패";
                 const result = await query(
                     conn,
-                    "INSERT INTO table_applied_project (`project-id`, `user-id`, `is-passed`, `spec-name`) VALUES (?, ?, NULL, ?)",
-                    [projectId, userId, spec]
+                    "INSERT INTO table_applied_project (project_id, user_id, is_passed, major_name) VALUES (?, ?, NULL, ?)",
+                    [projectId, userId, major]
                 );
                 applicationSaved = true;
                 status = 200;
