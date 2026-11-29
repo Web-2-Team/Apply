@@ -66,6 +66,21 @@ test("상세에서 내려온 역할 코드를 공개된 요청 형태로 다시 
   );
 });
 
+test("수정 요청은 기존 마감 분·초를 유지한다", () => {
+  const detail = fromProjectDetail(
+    {
+      project: [{ ...project, deadline: "2030-11-26 08:37:45" }],
+      spec: [],
+    },
+    "1",
+    "2",
+  );
+  assert.equal(
+    toProjectPayload(detail).deadline,
+    "2030-11-26 08:37:45",
+  );
+});
+
 test("중복 역할이 다른 역할의 인원을 덮어쓰지 못하게 한다", () => {
   assert.throws(
     () =>

@@ -12,6 +12,8 @@ type PostingInput = {
   overview: string;
   deadline: string;
   deadlineHour: string;
+  deadlineMinute?: string;
+  deadlineSecond?: string;
   roles: { title: string; members: number }[];
 };
 
@@ -238,11 +240,21 @@ export function fromAppliedList(data: unknown) {
 }
 
 export function toProjectPayload(posting: PostingInput) {
-  const { title, description, overview, deadline, deadlineHour, roles } =
-    posting;
+  const {
+    title,
+    description,
+    overview,
+    deadline,
+    deadlineHour,
+    deadlineMinute,
+    deadlineSecond,
+    roles,
+  } = posting;
   if (
     !/^\d{4}-\d{2}-\d{2}$/.test(deadline) ||
-    !/^([01]\d|2[0-3])$/.test(deadlineHour)
+    !/^([01]\d|2[0-3])$/.test(deadlineHour) ||
+    (deadlineMinute !== undefined && !/^[0-5]\d$/.test(deadlineMinute)) ||
+    (deadlineSecond !== undefined && !/^[0-5]\d$/.test(deadlineSecond))
   ) {
     throw new Error("지원 마감 날짜와 시간을 선택해 주세요.");
   }
@@ -259,6 +271,9 @@ export function toProjectPayload(posting: PostingInput) {
     subtitle: description,
     desc: overview,
     spec: Object.fromEntries(roleEntries),
-    deadline: `${deadline}-${deadlineHour}`,
+    deadline:
+      deadlineMinute === undefined && deadlineSecond === undefined
+        ? `${deadline}-${deadlineHour}`
+        : `${deadline} ${deadlineHour}:${deadlineMinute ?? "00"}:${deadlineSecond ?? "00"}`,
   };
 }

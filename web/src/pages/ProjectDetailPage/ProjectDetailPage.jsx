@@ -281,7 +281,25 @@ function ProjectDetail({ owned, projectId }) {
   const ownProject = owned || Boolean(projectApi && project.managed);
   const needsLogin = Boolean(projectApi && !apiUserId);
   const checkingApplication = Boolean(projectApi && apiUserId && applicationList.loading);
-  const canApply = recruiting && !applied && !isPublisher && !ownProject && !checkingApplication;
+  const applicationStatusReady = Boolean(
+    !projectApi ||
+      !apiUserId ||
+      (!applicationList.loading &&
+        !applicationList.error &&
+        Array.isArray(applicationList.data)),
+  );
+  const applicationStatusUnavailable = Boolean(
+    projectApi &&
+      apiUserId &&
+      !applicationList.loading &&
+      !applicationStatusReady,
+  );
+  const canApply =
+    recruiting &&
+    !applied &&
+    !isPublisher &&
+    !ownProject &&
+    applicationStatusReady;
   const deadlineTime = project.deadlineHour
     ? `${project.deadlineHour}:${project.deadlineMinute ?? "00"}${project.deadlineSecond ? `:${project.deadlineSecond}` : ""}`
     : "";
@@ -304,6 +322,13 @@ function ProjectDetail({ owned, projectId }) {
   async function submitRemoteApplication() {
     if (!isRecruiting(project)) {
       throw new Error("모집이 마감되어 지원할 수 없어요.");
+    }
+    if (!applicationStatusReady || applied) {
+      throw new Error(
+        applied
+          ? "이미 지원한 공고입니다."
+          : "지원 내역을 확인하지 못해 지원할 수 없어요. 다시 시도해 주세요.",
+      );
     }
     await projectApi.apply(project.id, selectedRole.spec);
     applicationList.reload();
@@ -362,6 +387,20 @@ function ProjectDetail({ owned, projectId }) {
           <section className="project-card project-role-card">
             <h2>함께할 역할</h2>
             {!roles.length && <p>등록된 모집 역할이 없어요.</p>}
+            {!owned && applicationStatusUnavailable && (
+              <div>
+                <p role="alert">
+                  {applicationList.error || "지원 내역을 확인하지 못했어요."}
+                  {" "}지원 내역을 확인할 때까지 지원할 수 없습니다.
+                </p>
+                <CommonButton
+                  variant="secondary"
+                  onClick={applicationList.reload}
+                >
+                  다시 시도
+                </CommonButton>
+              </div>
+            )}
             <ul className="project-role-list">
               {roles.map((role) => (
                 <li className="project-role-row" key={role.id}>
@@ -394,6 +433,8 @@ function ProjectDetail({ owned, projectId }) {
                             ? "사용자 모드에서 지원"
                             : checkingApplication
                               ? "지원 내역 확인 중"
+                              : applicationStatusUnavailable
+                                ? "지원 내역 확인 실패"
                               : needsLogin ? "로그인하고 지원" : "지원하기"}
                     </CommonButton>
                   )}

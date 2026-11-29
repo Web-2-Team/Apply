@@ -22,6 +22,12 @@ export class ProjectApiError extends Error {
 function getResponseError(status, action) {
   if (status === 401)
     return new ProjectApiError(authMessage, { status, code: "AUTH_REQUIRED" });
+  if (status === 409 && action === "apply") {
+    return new ProjectApiError("이미 지원한 공고입니다.", {
+      status,
+      code: "ALREADY_APPLIED",
+    });
+  }
   if (status === 400) {
     return new ProjectApiError(
       badRequestMessages[action] ?? "공고 요청 내용을 확인해 주세요.",

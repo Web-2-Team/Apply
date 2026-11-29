@@ -10,6 +10,8 @@ import "./SignupPage.styles.css";
 
 const auth = projectApiBaseUrl ? createAuthApi({ baseUrl: projectApiBaseUrl }) : null;
 const resendDelaySeconds = 30;
+const resendAt = new Map();
+const sentToByEmail = new Map();
 
 function secondsUntil(timestamp = 0) {
   return Math.max(0, Math.ceil((timestamp - Date.now()) / 1000));
@@ -19,7 +21,6 @@ function Signup() {
   const navigate = useNavigate();
   const form = useRef(null);
   const request = useRef(null);
-  const resendAt = useRef(new Map());
   const [email, setEmail] = useState("");
   const [sentTo, setSentTo] = useState("");
   const [verifiedEmail, setVerifiedEmail] = useState("");
@@ -38,7 +39,7 @@ function Signup() {
   useEffect(() => {
     if (!waitingToResend) return;
     const timer = setInterval(() => {
-      setResendSeconds(secondsUntil(resendAt.current.get(emailKey)));
+      setResendSeconds(secondsUntil(resendAt.get(emailKey)));
     }, 250);
     return () => clearInterval(timer);
   }, [emailKey, waitingToResend]);
@@ -64,15 +65,16 @@ function Signup() {
   function changeEmail(event) {
     const value = event.target.value;
     setEmail(value);
-    setResendSeconds(secondsUntil(resendAt.current.get(value.trim().toLowerCase())));
-    setSentTo("");
+    const key = value.trim().toLowerCase();
+    setResendSeconds(secondsUntil(resendAt.get(key)));
+    setSentTo(sentToByEmail.get(key) ?? "");
     setVerifiedEmail("");
     setCode("");
     setNotice("");
   }
 
   function sendCode() {
-    if (request.current || secondsUntil(resendAt.current.get(emailKey)) > 0) return;
+    if (request.current || secondsUntil(resendAt.get(emailKey)) > 0) return;
     if (!form.current.elements.email.reportValidity()) return;
     setSentTo("");
     setVerifiedEmail("");
@@ -82,7 +84,8 @@ function Signup() {
       (signal) => auth.sendCode(currentEmail, { signal }),
       () => {
         setSentTo(currentEmail);
-        resendAt.current.set(emailKey, Date.now() + resendDelaySeconds * 1000);
+        sentToByEmail.set(emailKey, currentEmail);
+        resendAt.set(emailKey, Date.now() + resendDelaySeconds * 1000);
         setResendSeconds(resendDelaySeconds);
         setNotice("학교 이메일로 인증 코드를 보냈어요.");
       },

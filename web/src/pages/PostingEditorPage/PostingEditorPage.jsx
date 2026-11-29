@@ -165,7 +165,11 @@ function PostingEditor({
       submitting.current = true;
       setSaving(true);
       try {
-        const payload = toProjectPayload(posting);
+        const payload = toProjectPayload({
+          ...posting,
+          deadlineMinute: project?.deadlineMinute,
+          deadlineSecond: project?.deadlineSecond,
+        });
         if (project) await projectApi.update(project.id, payload);
         else await projectApi.create(payload);
       } catch (requestError) {
