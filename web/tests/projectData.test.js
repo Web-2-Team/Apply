@@ -7,7 +7,7 @@ import {
   fromProjectDetail,
   fromProjectList,
   toProjectPayload,
-} from "../src/data/projectData.ts";
+} from "../src/data/projectData.js";
 import {
   addApplication,
   createLocalId,

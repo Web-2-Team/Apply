@@ -1,4 +1,4 @@
-import { projectIdString } from "./projectData.ts";
+import { projectIdString } from "./projectData.js";
 
 const messagesByPathAndStatus = {
   "/login": {
@@ -29,7 +29,7 @@ async function readUserSession(response, signal) {
     sessionResult = await response.json();
   } catch (error) {
     if (signal?.aborted) throw error;
-    throw new Error(invalidSessionMessage);
+    throw new Error(invalidSessionMessage, { cause: error });
   }
 
   const userId = projectIdString(sessionResult?.userId);
@@ -48,7 +48,9 @@ export function createAuthApi({ baseUrl, fetcher = globalThis.fetch }) {
       });
     } catch (error) {
       if (options.signal?.aborted) throw error;
-      throw new Error("인증 서버에 연결할 수 없어요. 다시 시도해 주세요.");
+      throw new Error("인증 서버에 연결할 수 없어요. 다시 시도해 주세요.", {
+        cause: error,
+      });
     }
   }
 

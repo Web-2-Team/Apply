@@ -24,7 +24,7 @@ function App() {
   useEffect(() => {
     if (!authApi) return;
     const sessionApi = authApi;
-    let pendingCheck: AbortController | undefined;
+    let pendingCheck;
 
     async function restoreSession() {
       pendingCheck?.abort();

@@ -4,7 +4,7 @@ import {
   fromCreatedDetail,
   fromProjectDetail,
   projectIdString,
-} from "./projectData.ts";
+} from "./projectData.js";
 import useRequest from "./useRequest.js";
 
 export default function useProjectDetail(

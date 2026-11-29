@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import CommonButton from "../../components/Button/Button";
 import ProjectCard from "../../components/ProjectCard/ProjectCard";
-import { fromProjectDetail } from "../../data/projectData.ts";
+import { fromProjectDetail } from "../../data/projectData.js";
 import useRequest from "../../data/useRequest.js";
 import { routes } from "../../router/routes";
 import "./SavedProjectsPage.styles.css";

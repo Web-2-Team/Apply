@@ -1,0 +1,15 @@
+export const routes = {
+  login: "/",
+  signup: "/signup",
+  forgotPassword: "/forgot-password",
+  projects: "/projects",
+  projectDetail: (projectId = ":projectId") => `/projects/${projectId}`,
+  applications: "/applications",
+  savedProjects: "/saved",
+  postings: "/postings",
+  newPosting: "/postings/new",
+  createdPosting: (projectId = ":projectId") => `/postings/${projectId}`,
+  editPosting: (projectId = ":projectId") => `/postings/${projectId}/edit`,
+  reviewPosting: (projectId = ":projectId") => `/postings/${projectId}/review`,
+  profile: "/profile",
+};

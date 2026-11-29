@@ -1,10 +1,4 @@
-import type { ComponentPropsWithoutRef } from "react";
 import "./Button.styles.css";
-
-type ButtonProps = ComponentPropsWithoutRef<"button"> & {
-  variant?: "primary" | "secondary" | "danger";
-  loading?: boolean;
-};
 
 function CommonButton({
   children,
@@ -15,7 +9,7 @@ function CommonButton({
   loading = false,
   className = "",
   ...props
-}: ButtonProps) {
+}) {
   return (
     <button
       {...props}

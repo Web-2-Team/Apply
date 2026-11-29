@@ -1,22 +1,20 @@
-import { projectIdString } from "./projectData.ts";
+import { projectIdString } from "./projectData.js";
 
-const configuredApiUrl: unknown = import.meta.env?.VITE_PROJECT_API_BASE_URL;
+const configuredApiUrl = import.meta.env?.VITE_PROJECT_API_BASE_URL;
 export const projectApiBaseUrl =
   typeof configuredApiUrl === "string" ? configuredApiUrl.trim() : "";
 
-type Session = { userId: string };
-
-const sessionListeners = new Set<() => void>();
-const refreshListeners = new Set<() => void>();
+const sessionListeners = new Set();
+const refreshListeners = new Set();
 const sessionChangeKey = `apply-session-change:${projectApiBaseUrl}`;
 // 새로고침하면 서버의 쿠키 세션을 확인하고 화면에 필요한 사용자 ID만 유지한다.
-let currentSession: Session | null = null;
+let currentSession = null;
 
 export function getProjectSession() {
   return currentSession;
 }
 
-export function subscribeProjectSession(listener: () => void) {
+export function subscribeProjectSession(listener) {
   sessionListeners.add(listener);
   return () => sessionListeners.delete(listener);
 }
@@ -25,10 +23,10 @@ export function requestSessionRefresh() {
   refreshListeners.forEach((listener) => listener());
 }
 
-export function subscribeSessionRefresh(listener: () => void) {
+export function subscribeSessionRefresh(listener) {
   refreshListeners.add(listener);
 
-  function handleStorageChange(event: StorageEvent) {
+  function handleStorageChange(event) {
     // 다른 탭의 알림을 받아도 사용자 정보는 서버에서 다시 조회한다.
     if (event.key === sessionChangeKey && event.newValue) listener();
   }
@@ -41,7 +39,7 @@ export function subscribeSessionRefresh(listener: () => void) {
 }
 
 export function setProjectSession(
-  loginResult: { userId: string | number } | null,
+  loginResult,
   { announce = true } = {},
 ) {
   const userId = projectIdString(loginResult?.userId);
