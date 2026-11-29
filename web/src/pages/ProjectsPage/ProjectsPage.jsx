@@ -152,7 +152,9 @@ function ProjectsPage() {
 function compareDeadlines(first, second) {
   return (
     first.deadline.localeCompare(second.deadline) ||
-    Number(first.deadlineHour ?? 24) - Number(second.deadlineHour ?? 24)
+    Number(first.deadlineHour ?? 24) - Number(second.deadlineHour ?? 24) ||
+    Number(first.deadlineMinute ?? 0) - Number(second.deadlineMinute ?? 0) ||
+    Number(first.deadlineSecond ?? 0) - Number(second.deadlineSecond ?? 0)
   );
 }
 

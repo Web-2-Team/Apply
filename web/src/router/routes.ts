@@ -8,6 +8,7 @@ export const routes = {
   savedProjects: '/saved',
   postings: '/postings',
   newPosting: '/postings/new',
+  createdPosting: (projectId: string | number = ':projectId') => `/postings/${projectId}`,
   editPosting: (projectId: string | number = ':projectId') => `/postings/${projectId}/edit`,
   reviewPosting: (projectId: string | number = ':projectId') => `/postings/${projectId}/review`,
   profile: '/profile',
