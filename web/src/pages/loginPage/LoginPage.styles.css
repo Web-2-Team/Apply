@@ -53,3 +53,9 @@
   color: #71809b;
   font-size: 14px;
 }
+
+.login-error {
+  margin: 0;
+  color: #a33a3a;
+  font-size: 14px;
+}

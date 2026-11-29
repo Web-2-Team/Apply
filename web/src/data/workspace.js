@@ -35,20 +35,26 @@ export function localDate(days = 0) {
 }
 
 function daysUntil(deadline) {
+  const millisecondsPerDay = 86_400_000;
   return Math.round(
-    (Date.parse(deadline) - Date.parse(localDate())) / 86400000,
+    (Date.parse(deadline) - Date.parse(localDate())) / millisecondsPerDay,
   );
 }
 
 export function isRecruiting(project) {
   if (!project.recruiting) return false;
-  const days = daysUntil(project.deadline);
-  return (
-    days > 0 ||
-    (days === 0 &&
-      (project.deadlineHour == null ||
-        new Date().getHours() < Number(project.deadlineHour)))
-  );
+  const daysUntilDeadline = daysUntil(project.deadline);
+  if (daysUntilDeadline !== 0) return daysUntilDeadline > 0;
+  // 마감 시각이 저장되지 않은 공고는 마감일이 끝날 때까지 지원을 받는다.
+  if (project.deadlineHour == null) return true;
+  const now = new Date();
+  const currentSecondsSinceMidnight =
+    now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+  const deadlineSecondsSinceMidnight =
+    Number(project.deadlineHour) * 3600 +
+    Number(project.deadlineMinute ?? 0) * 60 +
+    Number(project.deadlineSecond ?? 0);
+  return currentSecondsSinceMidnight < deadlineSecondsSinceMidnight;
 }
 
 export function deadlineLabel(project) {
@@ -115,6 +121,7 @@ export function getProjectCategories(project) {
 
 export function getProjectRoles(project) {
   if (Array.isArray(project.roles)) return project.roles;
+  // 역할 목록이 없던 시기에 저장한 공고는 대표 역할 하나로 복원한다.
   const title = project.roleTitle ?? project.category;
   if (title === undefined && project.members === undefined) return [];
   return [{ id: "default", title: title ?? "", members: project.members ?? 1 }];
@@ -186,49 +193,54 @@ function initialWorkspace() {
   };
 }
 
-export function loadWorkspace(scope) {
+export function loadWorkspace(accountStorageKey) {
   try {
-    const stored = JSON.parse(localStorage.getItem(scope ?? storageKey));
+    const storedWorkspace = JSON.parse(
+      localStorage.getItem(accountStorageKey ?? storageKey),
+    );
     if (
-      Array.isArray(stored?.projects) &&
-      Array.isArray(stored?.applications)
+      Array.isArray(storedWorkspace?.projects) &&
+      Array.isArray(storedWorkspace?.applications)
     ) {
-      const { major, ...profile } = stored.profile ?? {};
-      const majors = Array.isArray(profile.majors) ? profile.majors : [major];
-      const hasDemoPosting = stored.projects.some(
+      const { major: legacyMajor, ...savedProfile } =
+        storedWorkspace.profile ?? {};
+      const savedMajors = Array.isArray(savedProfile.majors)
+        ? savedProfile.majors
+        : [legacyMajor];
+      const cleanedMajors = savedMajors
+        .filter((value) => typeof value === "string")
+        .map((value) => value.trim())
+        .filter(Boolean);
+
+      // 초기 데모 공고와 지원 기록을 쓰는 경우에만 누락된 심사 예시를 추가한다.
+      const hasDemoPosting = storedWorkspace.projects.some(
         ({ id, managed }) => id === "1" && managed,
       );
       const hasOldDemoData =
-        stored.applications.some(({ id }) => id === "sample-2") &&
-        !stored.applications.some(({ isReviewSample }) => isReviewSample);
+        storedWorkspace.applications.some(({ id }) => id === "sample-2") &&
+        !storedWorkspace.applications.some(({ isReviewSample }) => isReviewSample);
+      const applications =
+        hasDemoPosting && hasOldDemoData
+          ? [...sampleReviewApplications(), ...storedWorkspace.applications]
+          : storedWorkspace.applications;
       return {
-        ...stored,
-        mode: stored.mode === "publisher" ? "publisher" : "applicant",
-        applications:
-          hasDemoPosting && hasOldDemoData
-            ? [...sampleReviewApplications(), ...stored.applications]
-            : stored.applications,
+        ...storedWorkspace,
+        mode: storedWorkspace.mode === "publisher" ? "publisher" : "applicant",
+        applications,
         profile: {
           ...defaultProfile,
-          ...profile,
-          majors: [
-            ...new Set(
-              majors
-                .filter((value) => typeof value === "string")
-                .map((value) => value.trim())
-                .filter(Boolean),
-            ),
-          ],
+          ...savedProfile,
+          majors: [...new Set(cleanedMajors)],
         },
-        savedProjectIds: Array.isArray(stored.savedProjectIds)
-          ? stored.savedProjectIds
+        savedProjectIds: Array.isArray(storedWorkspace.savedProjectIds)
+          ? storedWorkspace.savedProjectIds
           : [],
       };
     }
   } catch {
-    // Start with sample data when browser storage cannot be read.
+    // 저장 내용을 읽을 수 없으면 아래에서 모드에 맞는 기본 상태를 만든다.
   }
-  if (!scope) return initialWorkspace();
+  if (!accountStorageKey) return initialWorkspace();
   return {
     mode: "applicant",
     profile: { ...defaultProfile, name: "사용자" },
@@ -262,25 +274,22 @@ export function toggleSavedProject(workspace, projectId, knownProject = false) {
 }
 
 export function addApplication(workspace, application) {
+  if (workspace.mode !== "applicant") return workspace;
   const project = workspace.projects.find(
     ({ id }) => id === application.projectId,
   );
-  const duplicate = getOwnApplications(workspace).some(
+  if (!project || !isRecruiting(project)) return workspace;
+
+  // 중복 지원 여부는 현재 사용자의 지원 기록만 확인한다.
+  const alreadyApplied = getOwnApplications(workspace).some(
     ({ projectId }) => projectId === application.projectId,
   );
-  if (
-    workspace.mode !== "applicant" ||
-    !project ||
-    !isRecruiting(project) ||
-    duplicate
-  ) {
-    return workspace;
-  }
+  if (alreadyApplied) return workspace;
   const roles = getProjectRoles(project);
-  const role = application.roleId
+  const selectedRole = application.roleId
     ? roles.find(({ id }) => id === application.roleId)
     : roles[0];
-  if (!role) return workspace;
+  if (!selectedRole) return workspace;
 
   return {
     ...workspace,
@@ -288,8 +297,8 @@ export function addApplication(workspace, application) {
       {
         ...application,
         applicant: workspace.profile.name,
-        roleId: role.id,
-        role: role.title,
+        roleId: selectedRole.id,
+        role: selectedRole.title,
         experience: (workspace.profile.majors ?? []).join(" · "),
       },
       ...workspace.applications,
@@ -299,47 +308,50 @@ export function addApplication(workspace, application) {
 
 export function savePosting(workspace, posting) {
   if (workspace.mode !== "publisher") return workspace;
-  const existing = workspace.projects.find(({ id }) => id === posting.id);
-  if (existing && !existing.managed) return workspace;
+  const existingPosting = workspace.projects.find(({ id }) => id === posting.id);
+  if (existingPosting && !existingPosting.managed) return workspace;
   if (Array.isArray(posting.categories) && posting.categories.length === 0)
     return workspace;
-  if (
-    posting.roles &&
-    (posting.roles.length === 0 ||
-      new Set(posting.roles.map(({ id }) => id)).size !==
-        posting.roles.length ||
-      posting.roles.some(
-        ({ id, title, members }) =>
-          !id ||
-          !title.trim() ||
-          !Number.isInteger(members) ||
-          members < 1 ||
-          members > 100,
-      ))
-  )
-    return workspace;
 
-  const updated = {
+  // 이전에 저장한 공고와 호환하기 위해 역할 목록이 있는 경우에만 역할별 값을 확인한다.
+  const roles = posting.roles;
+  if (roles) {
+    if (roles.length === 0) return workspace;
+    const roleIds = new Set(roles.map(({ id }) => id));
+    if (roleIds.size !== roles.length) return workspace;
+    const hasInvalidRole = roles.some(({ id, title, members }) => {
+      const validMemberCount =
+        Number.isInteger(members) && members >= 1 && members <= 100;
+      return !id || !title.trim() || !validMemberCount;
+    });
+    if (hasInvalidRole) return workspace;
+  }
+
+  const updatedPosting = {
     ...posting,
-    ...(posting.roles && {
-      members: posting.roles.reduce((total, role) => total + role.members, 0),
+    ...(roles && {
+      members: roles.reduce((total, role) => total + role.members, 0),
     }),
     updatedAt: new Date().toISOString(),
   };
-  const projects = existing
-    ? workspace.projects.map((project) =>
-        project.id === posting.id ? { ...project, ...updated } : project,
-      )
-    : [
-        {
-          ...updated,
-          organizer: workspace.profile.name,
-          managed: true,
-          recruiting: true,
-        },
-        ...workspace.projects,
-      ];
-  return { ...workspace, projects };
+
+  if (existingPosting) {
+    return {
+      ...workspace,
+      projects: workspace.projects.map((project) =>
+        project.id === posting.id ? { ...project, ...updatedPosting } : project,
+      ),
+    };
+  }
+
+  // 새 공고는 현재 사용자가 등록한 모집 중 공고로 추가한다.
+  const newPosting = {
+    ...updatedPosting,
+    organizer: workspace.profile.name,
+    managed: true,
+    recruiting: true,
+  };
+  return { ...workspace, projects: [newPosting, ...workspace.projects] };
 }
 
 export function closePosting(workspace, projectId) {
@@ -354,24 +366,26 @@ export function closePosting(workspace, projectId) {
   };
 }
 
-export function reviewApplication(workspace, applicationId, status) {
-  if (
-    workspace.mode !== "publisher" ||
-    !["accepted", "rejected"].includes(status)
-  )
+export function reviewApplication(workspace, applicationId, reviewResult) {
+  if (workspace.mode !== "publisher") return workspace;
+  if (reviewResult !== "accepted" && reviewResult !== "rejected") {
     return workspace;
+  }
+
   const application = workspace.applications.find(
     ({ id }) => id === applicationId,
   );
-  const managed = workspace.projects.some(
-    (project) => project.id === application?.projectId && project.managed,
+  // 검토 중인 지원서에만 심사 결과를 반영한다.
+  if (application?.status !== "review") return workspace;
+  const isManagedProject = workspace.projects.some(
+    (project) => project.id === application.projectId && project.managed,
   );
-  if (!managed || application?.status !== "review") return workspace;
+  if (!isManagedProject) return workspace;
 
   return {
     ...workspace,
     applications: workspace.applications.map((item) =>
-      item.id === applicationId ? { ...item, status } : item,
+      item.id === applicationId ? { ...item, status: reviewResult } : item,
     ),
   };
 }

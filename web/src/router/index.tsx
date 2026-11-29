@@ -9,8 +9,8 @@ import ApplicantReviewPage from '../pages/ApplicantReviewPage/ApplicantReviewPag
 import ProfilePage from '../pages/ProfilePage/ProfilePage';
 import ProjectsPage from '../pages/ProjectsPage/ProjectsPage';
 import SavedProjectsPage from '../pages/SavedProjectsPage/SavedProjectsPage';
-import SignupPage from '../pages/SignupPage/SignupPage';
-import LoginPage from '../pages/loginPage/LoginPage';
+import SignupPage from '../pages/SignupPage/Signup';
+import LoginPage from '../pages/loginPage/Login';
 import ForgotPasswordPage from '../pages/loginPage/ForgotPasswordPage';
 import { routes } from './routes';
 
@@ -30,6 +30,7 @@ export const router = createBrowserRouter([
         children: [
           { path: routes.postings, element: <PostingsPage /> },
           { path: routes.newPosting, element: <PostingEditorPage /> },
+          { path: routes.createdPosting(), element: <ProjectDetailPage owned /> },
           { path: routes.editPosting(), element: <PostingEditorPage /> },
           { path: routes.reviewPosting(), element: <ApplicantReviewPage /> },
         ],

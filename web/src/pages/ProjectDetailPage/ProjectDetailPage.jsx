@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { FiBriefcase, FiLink, FiSend, FiX } from "react-icons/fi";
 import {
   Link,
@@ -223,15 +223,31 @@ function ApplicationConfirmation({ project, role, onSubmit, onDismiss }) {
   );
 }
 
-function ProjectDetailPage() {
+function ProjectDetailPage({ owned = false }) {
   const { projectId } = useParams();
+  return <ProjectDetail key={`${owned}:${projectId}`} owned={owned} projectId={projectId} />;
+}
+
+function ProjectDetail({ owned, projectId }) {
   const navigate = useNavigate();
-  const { workspace, setWorkspace, projectApi } = useOutletContext();
-  const [applyingTo, setApplyingTo] = useState(null);
-  const { project, loading, error, reload } = useProjectDetail(projectId);
-  const applications = workspace.applications.filter(
+  const { workspace, setWorkspace, projectApi, apiUserId, createdList, applicationList } =
+    useOutletContext();
+  const [applicationTarget, setApplicationTarget] = useState(null);
+  const isDetailMounted = useRef(false);
+  const { project, loading, error, reload } = useProjectDetail(projectId, { owned });
+  const applications = (projectApi ? applicationList.data ?? [] : workspace.applications).filter(
     (item) => item.projectId === projectId,
   );
+  const ownerSummary = owned && projectApi
+    ? createdList.data?.find(({ id }) => id === projectId)
+    : undefined;
+  const backTo = owned ? routes.postings : routes.projects;
+  const backLabel = owned ? "공고 관리" : "프로젝트 찾기";
+
+  useLayoutEffect(() => {
+    isDetailMounted.current = true;
+    return () => { isDetailMounted.current = false; };
+  }, []);
 
   if (loading || error || !project) {
     return (
@@ -249,22 +265,42 @@ function ProjectDetailPage() {
             다시 시도
           </CommonButton>
         )}
-        <Link to={routes.projects}>프로젝트 찾기</Link>
+        <Link to={backTo}>{backLabel}</Link>
       </main>
     );
   }
 
-  const recruiting = isRecruiting(project);
+  const isRecruitmentOpen = isRecruiting(project);
   const roles = getProjectRoles(project);
   const selectedRole =
-    applyingTo?.projectId === project.id
-      ? roles.find(({ id }) => id === applyingTo.roleId)
+    applicationTarget?.projectId === project.id
+      ? roles.find(({ id }) => id === applicationTarget.roleId)
       : null;
-  const applied = applications.some((item) => !item.isReviewSample);
+  const hasAlreadyApplied = applications.some((item) => !item.isReviewSample);
   const isPublisher = workspace.mode === "publisher";
-  const ownProject = Boolean(projectApi && project.managed);
-  const canApply = recruiting && !applied && !isPublisher && !ownProject;
-  const deadlineTime = project.deadlineHour ? `${project.deadlineHour}:00` : "";
+  const isOwnProject = owned || Boolean(projectApi && project.managed);
+  const needsLogin = Boolean(projectApi && !apiUserId);
+  const requiresApplicationHistory = Boolean(projectApi && apiUserId);
+  const isCheckingApplicationHistory = requiresApplicationHistory && applicationList.loading;
+
+  // 로그인한 사용자는 지원 내역을 조회한 뒤 중복 지원 여부를 판단한다.
+  const isApplicationHistoryReady =
+    !requiresApplicationHistory ||
+    (!applicationList.loading && !applicationList.error && Array.isArray(applicationList.data));
+  const isApplicationHistoryUnavailable =
+    requiresApplicationHistory && !isCheckingApplicationHistory && !isApplicationHistoryReady;
+  const canStartApplication =
+    isRecruitmentOpen &&
+    !hasAlreadyApplied &&
+    !isPublisher &&
+    !isOwnProject &&
+    isApplicationHistoryReady;
+  const deadlineTime = project.deadlineHour
+    ? `${project.deadlineHour}:${project.deadlineMinute ?? "00"}${project.deadlineSecond ? `:${project.deadlineSecond}` : ""}`
+    : "";
+  const statusLabel = owned && projectApi
+    ? ownerSummary?.statusLabel
+    : isRecruitmentOpen ? "모집 중" : "모집 마감";
 
   function submitApplication(application) {
     const updated = addApplication(workspace, application);
@@ -274,7 +310,7 @@ function ProjectDetailPage() {
         : "모집이 마감되어 지원서를 제출할 수 없어요.";
     }
     setWorkspace(updated);
-    setApplyingTo(null);
+    setApplicationTarget(null);
     navigate(routes.applications);
   }
 
@@ -282,29 +318,39 @@ function ProjectDetailPage() {
     if (!isRecruiting(project)) {
       throw new Error("모집이 마감되어 지원할 수 없어요.");
     }
-    const receipt = {
-      id: createLocalId(),
-      projectId: project.id,
-      projectTitle: project.title,
-      roleId: selectedRole.id,
-      role: selectedRole.title,
-      date: localDate(),
-      status: "review",
-      applicant: workspace.profile.name,
-    };
+    if (hasAlreadyApplied) throw new Error("이미 지원한 공고입니다.");
+    if (!isApplicationHistoryReady) {
+      throw new Error("지원 내역을 확인하지 못해 지원할 수 없어요. 다시 시도해 주세요.");
+    }
     await projectApi.apply(project.id, selectedRole.spec);
-    setWorkspace((current) => ({
-      ...current,
-      applications: [receipt, ...current.applications],
-    }));
-    setApplyingTo(null);
+    applicationList.reload();
+    // 지원 중 다른 화면으로 이동했다면 지원 내역만 갱신한다.
+    if (!isDetailMounted.current) return;
+    setApplicationTarget(null);
     navigate(routes.applications);
+  }
+
+  function startApplication(roleId) {
+    if (needsLogin) {
+      navigate(routes.login, { state: { returnTo: routes.projectDetail(project.id) } });
+      return;
+    }
+    setApplicationTarget({ projectId: project.id, roleId });
+  }
+
+  function getApplicationButtonLabel() {
+    if (!isRecruitmentOpen) return "모집 마감";
+    if (isOwnProject) return "내가 등록한 공고";
+    if (isPublisher) return "사용자 모드에서 지원";
+    if (isCheckingApplicationHistory) return "지원 내역 확인 중";
+    if (isApplicationHistoryUnavailable) return "지원 내역 확인 실패";
+    return needsLogin ? "로그인하고 지원" : "지원하기";
   }
 
   return (
     <main className="project-content">
       <p className="project-breadcrumb">
-        프로젝트 찾기&nbsp; / &nbsp;프로젝트 상세
+        <Link to={backTo}>{backLabel}</Link>&nbsp; / &nbsp;프로젝트 상세
       </p>
       <div className="project-heading-row">
         <div>
@@ -317,16 +363,14 @@ function ProjectDetailPage() {
           </div>
         </div>
         <div className="project-heading-actions">
-          <span
-            className={
-              recruiting
+          {statusLabel && (
+            <span className={
+              isRecruitmentOpen || ownerSummary?.postingState === "open"
                 ? "project-status"
                 : "project-status project-status-closed"
-            }
-          >
-            {recruiting ? "모집 중" : "모집 마감"}
-          </span>
-          <ProjectBookmark project={project} />
+            }>{statusLabel}</span>
+          )}
+          {!owned && <ProjectBookmark project={project} />}
         </div>
       </div>
 
@@ -352,6 +396,20 @@ function ProjectDetailPage() {
           <section className="project-card project-role-card">
             <h2>함께할 역할</h2>
             {!roles.length && <p>등록된 모집 역할이 없어요.</p>}
+            {!owned && isApplicationHistoryUnavailable && (
+              <div>
+                <p role="alert">
+                  {applicationList.error || "지원 내역을 확인하지 못했어요."}
+                  {" "}지원 내역을 확인할 때까지 지원할 수 없습니다.
+                </p>
+                <CommonButton
+                  variant="secondary"
+                  onClick={applicationList.reload}
+                >
+                  다시 시도
+                </CommonButton>
+              </div>
+            )}
             <ul className="project-role-list">
               {roles.map((role) => (
                 <li className="project-role-row" key={role.id}>
@@ -364,33 +422,22 @@ function ProjectDetailPage() {
                   <span className="project-role-openings">
                     {role.members}명 모집
                   </span>
-                  {!applied && (
+                  {!owned && !hasAlreadyApplied && (
                     <CommonButton
                       className="project-apply-button"
-                      disabled={!canApply}
+                      disabled={!canStartApplication}
                       aria-label={
-                        canApply ? `${role.title} 지원하기` : undefined
+                        canStartApplication ? `${role.title} 지원하기` : undefined
                       }
-                      onClick={() =>
-                        setApplyingTo({
-                          projectId: project.id,
-                          roleId: role.id,
-                        })
-                      }
+                      onClick={() => startApplication(role.id)}
                     >
-                      {!recruiting
-                        ? "모집 마감"
-                        : ownProject
-                          ? "내가 등록한 공고"
-                          : isPublisher
-                            ? "사용자 모드에서 지원"
-                            : "지원하기"}
+                      {getApplicationButtonLabel()}
                     </CommonButton>
                   )}
                 </li>
               ))}
             </ul>
-            {applied && (
+            {hasAlreadyApplied && (
               <div className="project-role-actions">
                 <CommonButton
                   className="project-apply-button"
@@ -402,7 +449,7 @@ function ProjectDetailPage() {
             )}
           </section>
 
-          <section className="project-card project-guidance">
+          {!owned && <section className="project-card project-guidance">
             <h2>지원 및 진행 안내</h2>
             <p>
               {project.applicationGuide ||
@@ -410,7 +457,7 @@ function ProjectDetailPage() {
                   ? "모집 역할을 선택해 지원할 수 있어요."
                   : "간단한 소개와 관심 이유를 작성해 주세요. 운영자가 지원 내용을 확인한 뒤 합격 여부를 안내합니다.")}
             </p>
-          </section>
+          </section>}
 
           <section className="project-stats" aria-label="프로젝트 현황">
             {project.organizer && <span>주최&nbsp; {project.organizer}</span>}
@@ -418,6 +465,7 @@ function ProjectDetailPage() {
               <span>모집&nbsp; {project.members}명</span>
             )}
             {!projectApi && <span>지원&nbsp; {applications.length}명</span>}
+            {owned && projectApi && <span>지원&nbsp; {project.applicantCount}명</span>}
           </section>
         </div>
 
@@ -436,11 +484,11 @@ function ProjectDetailPage() {
                 {deadlineTime
                   ? `${project.deadline} ${deadlineTime}`
                   : project.deadline}
-              </time>{" "}
-              ({deadlineLabel(project)})
+              </time>
+              {(!projectApi || !owned) && ` (${deadlineLabel(project)})`}
             </strong>
           </div>
-          <hr />
+          {!owned && <><hr />
           <h3>지원 전 확인해 주세요</h3>
           <ul>
             <li>역할과 주간 참여 시간을 확인했어요</li>
@@ -448,26 +496,25 @@ function ProjectDetailPage() {
             <li>지원 후 결과 안내를 기다려요</li>
           </ul>
           <p className="project-support-note">
-            {projectApi
-              ? "이 브라우저에서 제출한 지원은 ‘내 지원 현황’에서 확인할 수 있어요."
-              : "지원 후에는 ‘내 지원 현황’에서 진행 상태를 확인할 수 있어요."}
+            지원 후에는 ‘내 지원 현황’에서 진행 상태를 확인할 수 있어요.
           </p>
+          </>}
         </aside>
       </div>
-      {selectedRole &&
+      {!owned && selectedRole &&
         (projectApi ? (
           <ApplicationConfirmation
             project={project}
             role={selectedRole}
             onSubmit={submitRemoteApplication}
-            onDismiss={() => setApplyingTo(null)}
+            onDismiss={() => setApplicationTarget(null)}
           />
         ) : (
           <ApplicationForm
             project={project}
             role={selectedRole}
             onSubmit={submitApplication}
-            onDismiss={() => setApplyingTo(null)}
+            onDismiss={() => setApplicationTarget(null)}
           />
         ))}
     </main>
