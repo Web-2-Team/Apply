@@ -1,21 +1,25 @@
-const db = require("../config/mysql");
+const crypto = require("node:crypto");
+const db = require("../../config/mysql");
 const conn = db.init();
 db.connect(conn);
 
+function is_session(token) {
+    return new Promise((resolve, reject) => {
+        if (!token) return resolve(null);
 
-function is_session(input){
-    const input_hash = crypto.createHash('sha256').update(input).digest('hex');
+        const hash = crypto.createHash("sha256").update(token).digest("hex");
 
-    conn.query(
-        `SELECT user-id FROM table_session
-        WHERE session_id = ?
-        AND expires_at > NOW()`,
-        [input_hash],
-        function(err, result){
-            if(result[0].length === 0){
-                return 0;
+        conn.query(
+            "SELECT user_id FROM table_session WHERE session_id = ? AND expired_at > NOW()",
+            [hash],
+            (err, rows) => {
+                if (err) {
+                    return reject(err)
+                }
+                resolve(rows[0]?.user_id ?? null);
             }
-            return 1;
-        }
-    );
+        );
+    });
 }
+
+module.exports = { is_session };
