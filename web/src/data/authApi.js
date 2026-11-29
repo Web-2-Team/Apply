@@ -7,16 +7,8 @@ const messagesByPathAndStatus = {
   },
   "/signin": {
     400: "가입 정보를 확인해 주세요.",
-    401: "학교 이메일 인증을 다시 진행해 주세요.",
+    401: "가입 정보를 다시 확인해 주세요.",
     409: "이미 가입한 이메일이에요.",
-  },
-  "/signin/email": {
-    400: "학교 이메일 주소를 입력해 주세요.",
-    401: "이미 가입한 이메일이에요.",
-    409: "이미 가입한 이메일이에요.",
-  },
-  "/signin/email_code": {
-    400: "인증 코드가 일치하지 않아요.",
   },
 };
 
@@ -68,6 +60,12 @@ export function createAuthApi({ baseUrl, fetcher = globalThis.fetch }) {
     if (response.ok) return response;
 
     const status = response.status;
+    if (response.headers.get("content-type")?.includes("application/json")) {
+      const body = await response.json().catch(() => null);
+      if (typeof body?.message === "string" && body.message.trim()) {
+        throw new Error(body.message);
+      }
+    }
     const errorMessage = messagesByPathAndStatus[path][status];
     if (errorMessage) throw new Error(errorMessage);
     if (status >= 500)
@@ -98,14 +96,6 @@ export function createAuthApi({ baseUrl, fetcher = globalThis.fetch }) {
         { name, number, email, password, major },
         signal,
       );
-    },
-
-    async sendCode(email, { signal } = {}) {
-      await postJson("/signin/email", { email }, signal);
-    },
-
-    async verifyCode(email, code, { signal } = {}) {
-      await postJson("/signin/email_code", { email, code }, signal);
     },
   };
 }

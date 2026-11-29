@@ -28,24 +28,39 @@ function userCreatedAll(req, res) {
 
 function userCreatedDetail(req, res) {
     const userId = req.authenticatedUserId;
-    conn.query(`${projectWithApplicantCount} WHERE project.project_id = ? AND project.user_id = ?`, [req.params.projectId, userId], function (err, readResult) {
+    const projectId = req.params.projectId;
+    conn.query(`${projectWithApplicantCount} WHERE project.project_id = ? AND project.user_id = ?`, [projectId, userId], function (err, projects) {
         if (err) {
             console.error(err);
             return res.status(500).send("프로젝트 조회 실패");
         }
-        if (readResult.length === 0) {
+        if (projects.length === 0) {
             return res.status(404).send("프로젝트를 찾을 수 없습니다.");
         }
-        conn.query("SELECT * FROM table_major WHERE project_id = ?", [req.params.projectId], function (err, result) {
+        conn.query("SELECT * FROM table_major WHERE project_id = ?", [projectId], function (err, majors) {
             if (err) {
                 console.error(err);
                 return res.status(500).send("직군 조회 실패");
             }
 
-            res.json({
-                project: readResult,
-                major: result
-            });
+            // 공고 소유자를 확인한 뒤 심사 화면에 필요한 지원자 정보만 읽는다.
+            conn.query(
+                `SELECT application.apply_project_id, application.user_id, applicant.name,
+                        application.major_name, application.is_passed
+                 FROM table_applied_project AS application
+                 INNER JOIN table_user AS applicant ON applicant.user_id = application.user_id
+                 INNER JOIN table_project AS project ON project.project_id = application.project_id
+                 WHERE application.project_id = ? AND project.user_id = ?
+                 ORDER BY application.apply_project_id DESC`,
+                [projectId, userId],
+                function (err, applicants) {
+                    if (err) {
+                        console.error(err);
+                        return res.status(500).send("지원자 조회 실패");
+                    }
+                    res.json({ project: projects, major: majors, applicants });
+                }
+            );
         });
     });
 }

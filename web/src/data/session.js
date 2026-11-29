@@ -1,8 +1,7 @@
 import { projectIdString } from "./projectData.js";
 
 const configuredApiUrl = import.meta.env?.VITE_PROJECT_API_BASE_URL;
-export const projectApiBaseUrl =
-  typeof configuredApiUrl === "string" ? configuredApiUrl.trim() : "";
+export const projectApiBaseUrl = configuredApiUrl?.trim() || "/";
 
 const sessionListeners = new Set();
 const refreshListeners = new Set();

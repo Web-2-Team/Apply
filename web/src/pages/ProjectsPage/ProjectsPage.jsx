@@ -4,23 +4,15 @@ import { useOutletContext, useSearchParams } from "react-router-dom";
 import CommonButton from "../../components/Button/Button";
 import ProjectCard from "../../components/ProjectCard/ProjectCard";
 import { matchesProjectSearch } from "../../data/projectSearch";
-import {
-  categories,
-  getProjectCategories,
-  isRecruiting,
-} from "../../data/workspace";
+import { isRecruiting } from "../../data/workspace";
 import ProjectFilter from "./ProjectFilter";
 import "./ProjectsPage.styles.css";
-
-const categoryOptions = ["전체 분야", ...categories];
 
 function ProjectsPage() {
   const {
     workspace: { projects },
-    projectApi,
     projectList,
   } = useOutletContext();
-  const [category, setCategory] = useState("전체 분야");
   const [status, setStatus] = useState(null);
   const [sort, setSort] = useState("마감 임박순");
   const [searchParams, setSearchParams] = useSearchParams();
@@ -31,12 +23,6 @@ function ProjectsPage() {
     .filter((project) => matchesProjectSearch(project, query))
     .filter(
       (project) =>
-        projectApi ||
-        category === "전체 분야" ||
-        getProjectCategories(project).includes(category),
-    )
-    .filter(
-      (project) =>
         activeStatus === "전체 상태" ||
         (activeStatus === "모집 중") === isRecruiting(project),
     )
@@ -45,7 +31,6 @@ function ProjectsPage() {
     );
 
   const resetFilters = () => {
-    setCategory("전체 분야");
     setStatus(null);
     setSort("마감 임박순");
     if (searchParams.has("q")) {
@@ -82,14 +67,6 @@ function ProjectsPage() {
           </CommonButton>
         </div>
         <div className="projects-filters-fields">
-          {!projectApi && (
-            <ProjectFilter
-              label="분야"
-              value={category}
-              options={categoryOptions}
-              onChange={setCategory}
-            />
-          )}
           <ProjectFilter
             label="모집 상태"
             value={activeStatus}

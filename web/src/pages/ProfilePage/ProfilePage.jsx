@@ -1,22 +1,24 @@
 import { useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import CommonButton from "../../components/Button/Button";
 import CommonInput from "../../components/Input/Input";
 import BadgeChoices from "../../components/BadgeChoices/BadgeChoices";
 import { majorChoices } from "../../data/workspace";
+import { routes } from "../../router/routes";
 import "./ProfilePage.styles.css";
 
 function ProfilePage() {
   const {
-    workspace: { profile },
-    saveProfile,
+    profile, profileRequest, projectApi, apiUserId,
   } = useOutletContext();
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
-  const majorOptions = [...new Set([...majorChoices, ...profile.majors])];
+  const [saving, setSaving] = useState(false);
+  const majorOptions = [...new Set([...majorChoices, ...(profile?.majors ?? [])])];
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
+    if (saving) return;
     const form = new FormData(event.currentTarget);
     const nextProfile = {
       name: form.get("name").trim(),
@@ -34,13 +36,34 @@ function ProfilePage() {
       return;
     }
 
-    if (!saveProfile(nextProfile)) {
-      setFeedback("");
-      setError("프로필 정보를 저장할 수 없어요. 로그인 상태와 저장 공간을 확인해 주세요.");
-      return;
-    }
-    setFeedback("프로필 정보를 저장했어요.");
+    setFeedback("");
     setError("");
+    setSaving(true);
+    try {
+      await projectApi.updateProfile(nextProfile);
+      setFeedback("프로필 정보를 저장했어요.");
+      profileRequest.reload();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!profile) {
+    return (
+      <main className="profile-settings">
+        <h1>프로필 설정</h1>
+        {!apiUserId ? <Link to={routes.login}>로그인</Link>
+          : profileRequest.loading ? <p role="status">프로필을 불러오는 중이에요.</p>
+            : (
+              <>
+                <p role="alert">{profileRequest.error || "프로필을 불러오지 못했어요."}</p>
+                <CommonButton onClick={profileRequest.reload}>다시 불러오기</CommonButton>
+              </>
+            )}
+      </main>
+    );
   }
 
   return (
@@ -95,7 +118,7 @@ function ProfilePage() {
             </p>
           )}
           <div className="profile-settings-actions">
-            <CommonButton type="submit">저장</CommonButton>
+            <CommonButton type="submit" loading={saving}>저장</CommonButton>
             <span role="status">{feedback}</span>
           </div>
         </form>

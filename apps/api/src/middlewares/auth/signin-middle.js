@@ -1,4 +1,5 @@
 const db = require("../../config/mysql");
+const { isSchoolEmail } = require("../../utils/email-policy");
 const conn = db.init();
 db.connect(conn);
 
@@ -8,8 +9,20 @@ function matchsignin(req, res, next) {
 
     if (required.some((field) =>
         typeof inputData[field] !== "string" || inputData[field].trim() === "")) {
-        return res.status(400).send("누락된 항목이 있습니다.");
+        return res.status(400).json({
+            code: "MISSING_SIGNUP_FIELD",
+            message: "누락된 항목이 있습니다.",
+        });
     }
+
+    const email = inputData.email.trim();
+    if (!isSchoolEmail(email)) {
+        return res.status(400).json({
+            code: "SCHOOL_EMAIL_REQUIRED",
+            message: "dsm.hs.kr 학교 이메일만 가입할 수 있습니다.",
+        });
+    }
+    inputData.email = email;
 
     conn.query(
         "SELECT 1 FROM table_user WHERE email = ? LIMIT 1",

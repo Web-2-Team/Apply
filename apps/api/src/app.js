@@ -24,9 +24,23 @@ app.set("host", process.env.DB_HOST)
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({extended: false}));
 
-// 다른 오리진에서 개발할 때는 지정한 웹 주소에만 세션 쿠키를 허용한다.
+// 다른 오리진에서 개발할 때는 지정한 웹 주소 또는 로컬 개발 환경에 세션 쿠키를 허용한다.
+const allowedOrigins = [
+  process.env.WEB_ORIGIN,
+  "http://localhost:5173",
+  "http://localhost:5174",
+  "http://localhost:5175",
+  "http://127.0.0.1:5173",
+  "http://127.0.0.1:5174",
+].filter(Boolean);
+
 app.use(cors({
-  origin: process.env.WEB_ORIGIN || false,
+  origin: function (origin, callback) {
+    if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    return callback(null, false);
+  },
   credentials: true,
 }));
 

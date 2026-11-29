@@ -3,6 +3,7 @@ import { projectIdString } from "./projectData.js";
 const loginRequiredMessage = "로그인이 필요합니다. 다시 로그인해 주세요.";
 
 const badRequestMessages = {
+  updateProfile: "프로필 입력값을 확인해 주세요.",
   create: "제목, 한 줄 소개, 내용과 모집 정보를 확인해 주세요.",
   update: "본인이 작성한 공고의 수정 내용을 확인해 주세요.",
   remove: "본인이 작성한 공고만 삭제할 수 있습니다.",
@@ -26,6 +27,9 @@ export class ProjectApiError extends Error {
 }
 
 function createResponseError(status, operation) {
+  if (operation === "updateProfile" && status === 409) {
+    return new ProjectApiError("이미 사용 중인 이메일이에요.", { status });
+  }
   if (status === 401)
     return new ProjectApiError(loginRequiredMessage, {
       status,
@@ -38,10 +42,13 @@ function createResponseError(status, operation) {
     });
   }
   if (status === 412) {
-    return new ProjectApiError("로그인 계정이 변경되었어요. 계정을 확인한 뒤 다시 시도해 주세요.", {
-      status,
-      code: "SESSION_CHANGED",
-    });
+    return new ProjectApiError(
+      "로그인 계정이 변경되었어요. 계정을 확인한 뒤 다시 시도해 주세요.",
+      {
+        status,
+        code: "SESSION_CHANGED",
+      },
+    );
   }
   if (status === 400) {
     return new ProjectApiError(
@@ -50,7 +57,12 @@ function createResponseError(status, operation) {
     );
   }
   if (status === 404) {
-    const missingItem = operation === "decide" ? "공고 또는 지원자" : "공고";
+    const missingItem =
+      operation === "decide"
+        ? "공고 또는 지원자"
+        : operation === "readProfile" || operation === "updateProfile"
+          ? "프로필"
+          : "공고";
     return new ProjectApiError(`${missingItem}를 찾을 수 없습니다.`, {
       status,
     });
@@ -92,12 +104,7 @@ export function createProjectApi({
     operation,
     method,
     path,
-    {
-      payload,
-      query,
-      signal,
-      requiresLogin = method !== "GET",
-    } = {},
+    { payload, query, signal, requiresLogin = method !== "GET" } = {},
   ) {
     // 공개 조회는 익명으로 허용하고, 내 공고와 지원 내역 조회에는 로그인을 요구한다.
     const session = requiresLogin ? await getSession() : null;
@@ -137,21 +144,30 @@ export function createProjectApi({
     }
 
     if (!response.ok) {
-      const notifySession = response.status === 401
-        ? onUnauthorized
-        : response.status === 412 ? onSessionChanged : undefined;
+      const notifySession =
+        response.status === 401
+          ? onUnauthorized
+          : response.status === 412
+            ? onSessionChanged
+            : undefined;
       if (requiresLogin && notifySession && !signal?.aborted) {
         // 이전 세션으로 보낸 요청이 새로 로그인한 사용자의 상태를 지우지 않도록 한다.
-        if (await getSession() === session && !signal?.aborted) {
+        if ((await getSession()) === session && !signal?.aborted) {
           notifySession(session);
         }
       }
-      if (response.status === 400 && operation === "apply" &&
-          response.headers.get("content-type")?.includes("application/json")) {
+      if (
+        response.status === 400 &&
+        operation === "apply" &&
+        response.headers.get("content-type")?.includes("application/json")
+      ) {
         const errorBody = await response.json().catch(() => null);
         const code = typeof errorBody?.code === "string" ? errorBody.code : "";
         if (Object.hasOwn(applicationErrorMessages, code)) {
-          throw new ProjectApiError(applicationErrorMessages[code], { status: 400, code });
+          throw new ProjectApiError(applicationErrorMessages[code], {
+            status: 400,
+            code,
+          });
         }
       }
       throw createResponseError(response.status, operation);
@@ -173,6 +189,13 @@ export function createProjectApi({
   }
 
   return {
+    readProfile: ({ signal } = {}) =>
+      request("readProfile", "GET", "/user/profile", {
+        signal,
+        requiresLogin: true,
+      }),
+    updateProfile: (payload) =>
+      request("updateProfile", "PATCH", "/user/profile", { payload }),
     list: ({ signal } = {}) =>
       request("list", "GET", "/project/read", { signal }),
     read: async (projectId, { signal } = {}) =>

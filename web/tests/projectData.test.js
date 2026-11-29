@@ -9,7 +9,6 @@ import {
   toProjectPayload,
 } from "../src/data/projectData.js";
 import {
-  addApplication,
   createLocalId,
   isRecruiting,
   localDate,
@@ -152,7 +151,7 @@ test("응답에 요청과 다른 공고의 역할이 포함되면 표시하지 �
   );
 });
 
-test("서버 공고는 마감 시간부터 닫히고 데모 공고는 날짜 기준으로 유지한다", (context) => {
+test("공고는 지정된 마감 시각부터 닫힌다", (context) => {
   context.mock.timers.enable({
     apis: ["Date"],
     now: new Date(2030, 10, 26, 8, 0),
@@ -170,35 +169,6 @@ test("서버 공고는 마감 시간부터 닫히고 데모 공고는 날짜 기
     true,
   );
   assert.equal(isRecruiting(posting), true);
-});
-
-test("마감 전에 작성한 데모 지원서는 마감 후 상태에 추가되지 않는다", (context) => {
-  context.mock.timers.enable({
-    apis: ["Date"],
-    now: new Date(2030, 10, 26, 23, 59),
-  });
-  const posting = {
-    id: "1",
-    category: "AI",
-    recruiting: true,
-    deadline: localDate(),
-  };
-  const workspace = {
-    mode: "applicant",
-    projects: [posting],
-    applications: [],
-    profile: { name: "테스트 사용자" },
-  };
-  const application = {
-    projectId: posting.id,
-    roleId: "default",
-    introduction: "작성한 내용",
-  };
-
-  assert.equal(addApplication(workspace, application).applications.length, 1);
-  context.mock.timers.setTime(Date.now() + 60_000);
-  assert.equal(addApplication(workspace, application), workspace);
-  assert.equal(application.introduction, "작성한 내용");
 });
 
 test("로컬 식별자는 randomUUID가 없는 환경에서도 생성할 수 있다", (context) => {
@@ -352,4 +322,23 @@ test("신청한 공고의 DB 필드와 미심사 상태를 읽는다", () => {
   assert.equal(pending.role, "프론트엔드");
   assert.equal(accepted.status, "accepted");
   assert.equal(rejected.status, "rejected");
+});
+
+test("내 공고 상세의 실제 지원자를 심사 화면 데이터로 변환한다", () => {
+  const project = fromCreatedDetail({
+    project: [{
+      project_id: 1, user_id: 7, title: "공고", subtitle: "소개",
+      desc: "상세", deadline: "2036-12-01 12:37:45", applicant: 3,
+    }],
+    major: [],
+    applicants: [null, 1, 0].map((is_passed, index) => ({
+      apply_project_id: index + 1, user_id: index + 8, name: "지원자",
+      major_name: "FE", is_passed,
+    })),
+  }, "1");
+  assert.deepEqual(project.applicants.map(({ userId, role, status }) => [userId, role, status]), [
+    ["8", "프론트엔드", "review"],
+    ["9", "프론트엔드", "accepted"],
+    ["10", "프론트엔드", "rejected"],
+  ]);
 });

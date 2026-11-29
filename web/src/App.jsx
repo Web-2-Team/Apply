@@ -13,17 +13,13 @@ import {
 import { router } from "./router/index";
 import "./App.css";
 
-const authApi = projectApiBaseUrl
-  ? createAuthApi({ baseUrl: projectApiBaseUrl })
-  : null;
+const authApi = createAuthApi({ baseUrl: projectApiBaseUrl });
 
 function App() {
-  const [isRestoringSession, setIsRestoringSession] = useState(Boolean(authApi));
+  const [isRestoringSession, setIsRestoringSession] = useState(true);
   const [sessionCheckFailed, setSessionCheckFailed] = useState(false);
 
   useEffect(() => {
-    if (!authApi) return;
-    const sessionApi = authApi;
     let pendingCheck;
 
     async function restoreSession() {
@@ -33,7 +29,7 @@ function App() {
       const sessionAtStart = getProjectSession();
 
       try {
-        const session = await sessionApi.readSession({ signal: controller.signal });
+        const session = await authApi.readSession({ signal: controller.signal });
         // 조회가 끝나기 전에 로그인 상태가 바뀌면 새 세션을 덮어쓰지 않는다.
         if (controller.signal.aborted || getProjectSession() !== sessionAtStart) {
           return;

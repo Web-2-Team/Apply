@@ -87,10 +87,7 @@ export function fromProjectList(data, userId) {
   return data.map((project) => readProject(project, userId));
 }
 
-function readDetailRows(
-  data,
-  requestedProjectId,
-) {
+function readDetailRows(data, requestedProjectId) {
   const majorRows = data.major ?? data.spec;
   if (!Array.isArray(data.project) || !Array.isArray(majorRows))
     throw invalidProjectData();
@@ -146,11 +143,7 @@ function summarizeRoles(roles) {
   };
 }
 
-export function fromProjectDetail(
-  data,
-  requestedProjectId,
-  userId,
-) {
+export function fromProjectDetail(data, requestedProjectId, userId) {
   if (!isRecord(data)) throw invalidProjectData();
   const detail = readDetailRows(data, requestedProjectId);
   if (!detail) return undefined;
@@ -237,12 +230,14 @@ export function fromCreatedDetail(data, requestedProjectId) {
     const detail = readDetailRows(data, requestedProjectId);
     if (!detail) return undefined;
     const project = readOwnedProject(detail.projectEntry);
-    const overview = detail.projectEntry.desc ?? detail.projectEntry.description;
+    const overview =
+      detail.projectEntry.desc ?? detail.projectEntry.description;
     if (typeof overview !== "string") throw invalidProjectData();
     return {
       ...project,
       overview,
       ...summarizeRoles(readMajorRows(detail.majorRows, project.id)),
+      applicants: readApplicants(data.applicants),
     };
   }
 
@@ -304,6 +299,31 @@ const applicationStates = new Map([
   ["불합격", "rejected"],
 ]);
 
+function readApplicants(rows = []) {
+  if (!Array.isArray(rows)) throw invalidProjectData();
+  return rows.map((row) => {
+    const id = projectIdString(row?.apply_project_id);
+    const userId = projectIdString(row?.user_id);
+    const status = applicationStates.get(row?.is_passed);
+    if (
+      !id ||
+      !userId ||
+      !status ||
+      typeof row.name !== "string" ||
+      typeof row.major_name !== "string"
+    ) {
+      throw invalidProjectData();
+    }
+    return {
+      id,
+      userId,
+      applicant: row.name,
+      role: roleLabelsByCode.get(row.major_name) ?? row.major_name,
+      status,
+    };
+  });
+}
+
 export function fromAppliedList(data) {
   if (!Array.isArray(data)) throw invalidProjectData();
   return data.map((entry) => {
@@ -328,10 +348,7 @@ export function fromAppliedList(data) {
   });
 }
 
-export function toProjectPayload(
-  posting,
-  original,
-) {
+export function toProjectPayload(posting, original) {
   const {
     title,
     description,
@@ -350,9 +367,10 @@ export function toProjectPayload(
   ) {
     throw new Error("지원 마감 날짜와 시간을 선택해 주세요.");
   }
-  const memberCountEntries = roles.map(
-    ({ title, members }) => [title.trim(), members],
-  );
+  const memberCountEntries = roles.map(({ title, members }) => [
+    title.trim(),
+    members,
+  ]);
   const uniqueRoleCodes = new Set(
     memberCountEntries.map(([roleCode]) => roleCode),
   );
@@ -368,7 +386,9 @@ export function toProjectPayload(
     : `${deadline}-${deadlineHour}`;
   // 날짜와 시간이 같으면 DB의 원래 마감 시각을 보존한다.
   const deadlineChanged =
-    !original || deadline !== original.deadline || deadlineHour !== original.deadlineHour;
+    !original ||
+    deadline !== original.deadline ||
+    deadlineHour !== original.deadlineHour;
 
   return {
     title,

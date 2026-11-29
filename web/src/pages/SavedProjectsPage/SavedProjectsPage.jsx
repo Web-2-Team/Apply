@@ -24,7 +24,7 @@ function SavedProjectsPage() {
     [projectsById, savedProjectIds],
   );
   const detailRequest = useMemo(() => {
-    if (!projectApi || projectList.loading || missingProjectIds.length === 0)
+    if (projectList.loading || missingProjectIds.length === 0)
       return null;
     return async (signal) =>
       Promise.all(

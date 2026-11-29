@@ -6,19 +6,15 @@ import {
   useParams,
 } from "react-router-dom";
 import { FiPlus, FiTrash2 } from "react-icons/fi";
-import BadgeChoices from "../../components/BadgeChoices/BadgeChoices";
 import CommonButton from "../../components/Button/Button";
 import CommonInput from "../../components/Input/Input";
 import WorkspaceDialog from "../../components/WorkspaceDialog/WorkspaceDialog";
 import { toProjectPayload } from "../../data/projectData";
 import useProjectDetail from "../../data/useProjectDetail";
 import {
-  categories,
   createLocalId,
-  getProjectCategories,
   getProjectRoles,
   localDate,
-  savePosting,
 } from "../../data/workspace";
 import { routes } from "../../router/routes";
 import "./PostingEditorPage.styles.css";
@@ -38,11 +34,8 @@ function readPostingForm(form, roleRows) {
     title: readText("title"),
     description: readText("description"),
     overview: readText("overview"),
-    duration: readText("duration"),
     deadline: readText("deadline"),
-    applicationGuide: readText("applicationGuide"),
-    ...(deadlineHour !== null && { deadlineHour }),
-    categories: formData.getAll("categories"),
+    deadlineHour,
     // 같은 순서로 제출되는 역할명과 인원에 화면의 역할 ID를 연결한다.
     roles: roleRows.map(({ id }, index) => ({
       id,
@@ -83,8 +76,6 @@ function PostingEditor({
       },
     ];
   });
-  const selectedCategories = getProjectCategories(initialPosting);
-  const categoryOptions = [...new Set([...categories, ...selectedCategories])];
   const today = localDate();
   const minimumDeadline =
     project?.deadline && project.deadline < today ? project.deadline : today;
@@ -150,66 +141,49 @@ function PostingEditor({
       return;
     }
 
-    if (!projectApi && formValues.categories.length === 0) {
-      setError("모집 분야를 하나 이상 선택해 주세요.");
-      return;
-    }
-
     const posting = { ...formValues, roles: recruitmentRoles };
     const submittedDraft = workspace.postingDrafts?.[draftKey];
 
-    if (projectApi) {
-      saveRequestInProgress.current = true;
-      setIsSaving(true);
-      try {
-        // 새로 정한 마감은 시간 단위로 저장하고 기존 마감은 그대로 둔다.
-        const requestBody = toProjectPayload(
-          { ...posting, deadlineMinute: "00", deadlineSecond: "00" },
-          project,
+    saveRequestInProgress.current = true;
+    setIsSaving(true);
+    try {
+      // 새로 정한 마감은 시간 단위로 저장하고 기존 마감은 그대로 둔다.
+      const requestBody = toProjectPayload(
+        { ...posting, deadlineMinute: "00", deadlineSecond: "00" },
+        project,
+      );
+      if (project) {
+        await projectApi.update(project.id, requestBody);
+      } else {
+        await projectApi.create(requestBody);
+      }
+    } catch (requestError) {
+      if (isEditorMounted.current) {
+        setError(
+          requestError instanceof Error
+            ? requestError.message
+            : "공고를 저장하지 못했어요. 다시 시도해 주세요.",
         );
-        if (project) {
-          await projectApi.update(project.id, requestBody);
-        } else {
-          await projectApi.create(requestBody);
-        }
-      } catch (requestError) {
-        if (isEditorMounted.current) {
-          setError(
-            requestError instanceof Error
-              ? requestError.message
-              : "공고를 저장하지 못했어요. 다시 시도해 주세요.",
-          );
-        }
-        return;
-      } finally {
-        saveRequestInProgress.current = false;
-        if (isEditorMounted.current) setIsSaving(false);
       }
-      projectList.reload();
-      createdList.reload();
+      return;
+    } finally {
+      saveRequestInProgress.current = false;
+      if (isEditorMounted.current) setIsSaving(false);
     }
+    projectList.reload();
+    createdList.reload();
 
-    const localPostingId = projectApi ? null : (project?.id ?? createLocalId());
     setWorkspace((currentWorkspace) => {
-      let updatedWorkspace = currentWorkspace;
-      if (!projectApi) {
-        updatedWorkspace = savePosting(currentWorkspace, {
-          ...posting,
-          id: localPostingId,
-        });
-        if (updatedWorkspace === currentWorkspace) return currentWorkspace;
-      }
-
       // 요청을 기다리는 동안 새로 저장한 초안은 지우지 않는다.
       if (
         !submittedDraft ||
-        updatedWorkspace.postingDrafts?.[draftKey] !== submittedDraft
+        currentWorkspace.postingDrafts?.[draftKey] !== submittedDraft
       ) {
-        return updatedWorkspace;
+        return currentWorkspace;
       }
       const postingDrafts = { ...currentWorkspace.postingDrafts };
       delete postingDrafts[draftKey];
-      return { ...updatedWorkspace, postingDrafts };
+      return { ...currentWorkspace, postingDrafts };
     });
 
     if (isEditorMounted.current) navigate(routes.postings);
@@ -262,15 +236,11 @@ function PostingEditor({
             {roleRows.map((role, index) => (
               <div className="posting-role-row" key={role.id}>
                 <CommonInput
-                  label={projectApi ? "역할 코드" : "역할명"}
-                  aria-label={`역할 ${index + 1} ${projectApi ? "코드" : "이름"}`}
+                  label="역할 코드"
+                  aria-label={`역할 ${index + 1} 코드`}
                   name="roleTitle"
-                  defaultValue={
-                    projectApi ? (role.spec ?? role.title) : role.title
-                  }
-                  placeholder={
-                    projectApi ? "예: FE, BE" : "예: 프론트엔드 개발자"
-                  }
+                  defaultValue={role.spec ?? role.title}
+                  placeholder="예: FE, BE"
                   maxLength={80}
                   required
                 />
@@ -303,24 +273,7 @@ function PostingEditor({
               <FiPlus aria-hidden="true" /> 역할 추가
             </CommonButton>
           </fieldset>
-          {!projectApi && (
-            <BadgeChoices
-              label="모집 분야 *"
-              name="categories"
-              options={categoryOptions}
-              defaultValues={selectedCategories}
-            />
-          )}
           <div className="posting-editor-pair">
-            {!projectApi && (
-              <CommonInput
-                label="프로젝트 기간"
-                name="duration"
-                defaultValue={initialPosting.duration}
-                placeholder="예: 8주"
-                maxLength={60}
-              />
-            )}
             <CommonInput
               label="지원 마감일 *"
               name="deadline"
@@ -329,36 +282,22 @@ function PostingEditor({
               defaultValue={initialPosting.deadline}
               required
             />
-            {projectApi && (
-              <label className="common-input">
-                <span className="common-input-label">지원 마감 시각 *</span>
-                <select
-                  className="common-input-field"
-                  name="deadlineHour"
-                  defaultValue={initialPosting.deadlineHour || "23"}
-                  required
-                >
-                  {deadlineHours.map((hour) => (
-                    <option key={hour} value={hour}>
-                      {hour}:00
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-          {!projectApi && (
             <label className="common-input">
-              <span className="common-input-label">지원 안내</span>
-              <textarea
-                className="common-input-field posting-editor-guide"
-                name="applicationGuide"
-                defaultValue={initialPosting.applicationGuide}
-                placeholder="지원자가 알아야 할 내용과 결과 안내 일정을 입력하세요."
-                maxLength={1000}
-              />
+              <span className="common-input-label">지원 마감 시각 *</span>
+              <select
+                className="common-input-field"
+                name="deadlineHour"
+                defaultValue={initialPosting.deadlineHour || "23"}
+                required
+              >
+                {deadlineHours.map((hour) => (
+                  <option key={hour} value={hour}>
+                    {hour}:00
+                  </option>
+                ))}
+              </select>
             </label>
-          )}
+          </div>
         </fieldset>
         {error && (
           <p className="workspace-form-error" role="alert">
@@ -415,30 +354,12 @@ function PostingEditor({
                   ))}
                 </ul>
               </dd>
-              {!projectApi && (
-                <>
-                  <dt>모집 분야</dt>
-                  <dd>{preview.categories.join(", ") || "미선택"}</dd>
-                </>
-              )}
-              {!projectApi && (
-                <>
-                  <dt>프로젝트 기간</dt>
-                  <dd>{preview.duration || "미입력"}</dd>
-                </>
-              )}
               <dt>지원 마감</dt>
               <dd>
                 {preview.deadline
-                  ? `${preview.deadline}${projectApi ? ` ${preview.deadlineHour}:00` : ""}`
+                  ? `${preview.deadline} ${preview.deadlineHour}:00`
                   : "미선택"}
               </dd>
-              {preview.applicationGuide && (
-                <>
-                  <dt>지원 안내</dt>
-                  <dd>{preview.applicationGuide}</dd>
-                </>
-              )}
             </dl>
           </div>
           <div className="workspace-dialog-actions">
@@ -460,11 +381,22 @@ function PostingEditorPage() {
     projectApi,
     projectList,
     createdList,
+    apiUserId,
   } = useOutletContext();
   const { projectId } = useParams();
   const { project, loading, error, reload } = useProjectDetail(projectId, {
     owned: true,
   });
+
+  if (!apiUserId) {
+    return (
+      <main className="creator-page posting-editor-page">
+        <h1>{projectId ? "프로젝트 공고 수정" : "프로젝트 공고 등록"}</h1>
+        <p>공고를 등록하거나 수정하려면 로그인해 주세요.</p>
+        <Link to={routes.login}>로그인</Link>
+      </main>
+    );
+  }
 
   if (projectId && (loading || error || !project?.managed)) {
     return (

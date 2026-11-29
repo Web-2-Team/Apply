@@ -12,9 +12,7 @@ import {
 import { routes } from "../../router/routes";
 import "./LoginPage.styles.css";
 
-const authApi = projectApiBaseUrl
-  ? createAuthApi({ baseUrl: projectApiBaseUrl })
-  : null;
+const authApi = createAuthApi({ baseUrl: projectApiBaseUrl });
 
 function Login() {
   const navigate = useNavigate();
@@ -33,25 +31,16 @@ function Login() {
   const loginRequest = useRef(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-  const justSignedUp = authApi && navigationState?.signupComplete;
-
-  let loginDescription = "데모용 이메일과 비밀번호를 입력하면 프로젝트를 둘러볼 수 있어요.";
-  if (authApi) {
-    loginDescription = justSignedUp
-      ? "회원가입이 완료됐어요. 로그인해 주세요."
-      : "학교 이메일과 비밀번호로 로그인해 주세요.";
-  }
+  const justSignedUp = navigationState?.signupComplete;
+  const loginDescription = justSignedUp
+    ? "회원가입이 완료됐어요. 로그인해 주세요."
+    : "이메일과 비밀번호로 로그인해 주세요.";
 
   useEffect(() => () => loginRequest.current?.abort(), []);
 
   async function submitLogin(event) {
     event.preventDefault();
     if (loginRequest.current) return;
-    if (!authApi) {
-      navigate(routes.projects);
-      return;
-    }
-
     const loginFields = new FormData(event.currentTarget);
     const email = loginFields.get("email").trim();
     const password = loginFields.get("password");
@@ -84,7 +73,7 @@ function Login() {
     <main className="login-page">
       <div className="login-container">
         <h1>로그인</h1>
-        {(!authApi || !session) && (
+        {!session && (
           <>
             <p
               className="login-description"
@@ -94,7 +83,7 @@ function Login() {
             </p>
             <form className="login-form" onSubmit={submitLogin}>
               <CommonInput
-                label={authApi ? "학교 이메일" : "이메일"}
+                label="이메일"
                 name="email"
                 type="email"
                 placeholder="name@example.com"
@@ -107,9 +96,7 @@ function Login() {
                 label="비밀번호"
                 name="password"
                 type="password"
-                placeholder={
-                  authApi ? "비밀번호를 입력해 주세요" : "데모용 비밀번호를 입력해 주세요"
-                }
+                placeholder="비밀번호를 입력해 주세요"
                 autoComplete="current-password"
                 disabled={isLoggingIn}
                 required
@@ -121,7 +108,7 @@ function Login() {
 
               {errorMessage && <p className="login-error" role="alert">{errorMessage}</p>}
               <CommonButton type="submit" loading={isLoggingIn}>
-                {authApi ? "로그인" : "데모 로그인"}
+                로그인
               </CommonButton>
             </form>
             <p className="signup-text">아직 계정이 없으신가요?</p>
@@ -131,11 +118,9 @@ function Login() {
           </>
         )}
 
-        {authApi && (
-          <p>
-            <Link className="login-link" to={routes.projects}>프로젝트 둘러보기</Link>
-          </p>
-        )}
+        <p>
+          <Link className="login-link" to={routes.projects}>프로젝트 둘러보기</Link>
+        </p>
       </div>
     </main>
   );

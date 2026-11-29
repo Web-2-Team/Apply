@@ -5,7 +5,7 @@ import { toggleSavedProject } from "../../data/workspace";
 import "./ProjectBookmark.styles.css";
 
 function ProjectBookmark({ project, className = "" }) {
-  const { workspace, setWorkspace, projectApi } = useOutletContext();
+  const { workspace, setWorkspace } = useOutletContext();
   const saved = workspace.savedProjectIds.includes(project.id);
 
   return (
@@ -17,7 +17,7 @@ function ProjectBookmark({ project, className = "" }) {
       title={saved ? "저장 해제" : "공고 저장"}
       onClick={() =>
         setWorkspace((current) =>
-          toggleSavedProject(current, project.id, Boolean(projectApi)),
+          toggleSavedProject(current, project.id),
         )
       }
     >

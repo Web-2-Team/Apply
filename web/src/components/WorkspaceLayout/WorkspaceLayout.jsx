@@ -33,7 +33,6 @@ import {
 } from "../../data/session";
 import useRequest from "../../data/useRequest";
 import {
-  getOwnApplications,
   loadWorkspace,
   saveWorkspace,
 } from "../../data/workspace";
@@ -43,7 +42,6 @@ import "./WorkspaceLayout.styles.css";
 function Workspace({ scope, projectApi, apiUserId }) {
   const [storedWorkspace, setWorkspace] = useState(() => loadWorkspace(scope));
   const loadPublicProjects = useMemo(() => {
-    if (!projectApi) return null;
     return async (signal) => {
       const response = await projectApi.list({ signal });
       return fromProjectList(response, apiUserId);
@@ -51,10 +49,7 @@ function Workspace({ scope, projectApi, apiUserId }) {
   }, [projectApi, apiUserId]);
   const { data: publicProjects, ...projectList } = useRequest(loadPublicProjects);
 
-  // API 모드에서는 브라우저에 남아 있는 데모 공고 대신 서버에서 조회한 공고를 표시한다.
-  const workspace = projectApi
-    ? { ...storedWorkspace, projects: publicProjects ?? [] }
-    : storedWorkspace;
+  const workspace = { ...storedWorkspace, projects: publicProjects ?? [] };
 
   const [modeSwitch, setModeSwitch] = useState(null);
   const navigate = useNavigate();
@@ -65,32 +60,28 @@ function Workspace({ scope, projectApi, apiUserId }) {
   // 상세 화면에서도 내 지원 내역을 조회해 중복 지원을 막는다.
   const needsApplicationHistory = onApplications || onProjectDetail;
   const loadCreatedProjects = useMemo(() => {
-    if (!projectApi || !onPostings) return null;
+    if (!onPostings) return null;
     return async (signal) =>
       fromCreatedList(await projectApi.listCreated({ signal }));
   }, [projectApi, onPostings]);
   const loadApplicationHistory = useMemo(() => {
-    if (!projectApi || !needsApplicationHistory) return null;
+    if (!needsApplicationHistory || (!apiUserId && !onApplications)) return null;
     return async (signal) =>
       fromAppliedList(await projectApi.listApplied({ signal }));
-  }, [projectApi, needsApplicationHistory]);
+  }, [projectApi, apiUserId, needsApplicationHistory, onApplications]);
   const createdList = useRequest(loadCreatedProjects);
   const applicationList = useRequest(loadApplicationHistory);
   const isPublisher = workspace.mode === "publisher";
   const searchQuery = new URLSearchParams(search).get("q") ?? "";
-  const name = workspace.profile.name;
-  const pendingCount = getOwnApplications(workspace).filter(
-    ({ status }) => status === "review",
-  ).length;
+  const loadProfile = useMemo(() => apiUserId
+    ? (signal) => projectApi.readProfile({ signal })
+    : null, [projectApi, apiUserId]);
+  const { data: profile, ...profileRequest } = useRequest(loadProfile);
+  const name = profile?.name ?? (apiUserId ? "사용자" : "게스트");
 
   useEffect(() => {
-    if (!projectApi || apiUserId) saveWorkspace(storedWorkspace, scope);
-  }, [storedWorkspace, scope, projectApi, apiUserId]);
-
-  function saveProfile(profile) {
-    if (projectApi && !apiUserId) return false;
-    return persistWorkspace({ ...storedWorkspace, profile });
-  }
+    saveWorkspace(storedWorkspace, scope);
+  }, [storedWorkspace, scope]);
 
   function savePostingDraft(draftKey, draft) {
     return persistWorkspace({
@@ -156,11 +147,8 @@ function Workspace({ scope, projectApi, apiUserId }) {
             프로젝트 찾기
           </NavLink>
           <NavLink className="workspace-nav-item" to={routes.applications}>
-            <FiClipboard className="workspace-icon" aria-hidden="true" />내 지원
-            현황{" "}
-            {!projectApi && (
-              <span className="workspace-nav-count">{pendingCount}</span>
-            )}
+            <FiClipboard className="workspace-icon" aria-hidden="true" />
+            내 지원 현황
           </NavLink>
           <NavLink className="workspace-nav-item" to={routes.savedProjects}>
             <FiBookmark className="workspace-icon" aria-hidden="true" />
@@ -251,7 +239,8 @@ function Workspace({ scope, projectApi, apiUserId }) {
           context={{
             workspace,
             setWorkspace,
-            saveProfile,
+            profile,
+            profileRequest,
             savePostingDraft,
             requestPublisherMode,
             openProjects,
@@ -296,8 +285,7 @@ function WorkspaceLayout() {
   );
   const projectApi = useMemo(
     () =>
-      projectApiBaseUrl
-        ? createProjectApi({
+      createProjectApi({
             baseUrl: projectApiBaseUrl,
             // 저장 버튼은 해당 화면을 열었을 때의 계정으로 요청한다.
             getSession: () => session,
@@ -307,13 +295,10 @@ function WorkspaceLayout() {
             onSessionChanged: (requestSession) => {
               if (getProjectSession() === requestSession) requestSessionRefresh();
             },
-          })
-        : null,
+          }),
     [session],
   );
-  const scope = projectApi
-    ? `apply-project-workspace:${projectApiBaseUrl}:${session?.userId ?? "guest"}`
-    : undefined;
+  const scope = `apply-project-workspace:${projectApiBaseUrl}:${session?.userId ?? "guest"}`;
 
   return (
     <Workspace

@@ -1,6 +1,6 @@
 import { Link, useOutletContext } from "react-router-dom";
 import CommonButton from "../../components/Button/Button";
-import { applicationStatuses, getOwnApplications } from "../../data/workspace";
+import { applicationStatuses } from "../../data/workspace";
 import { routes } from "../../router/routes";
 import "./ApplicationsPage.styles.css";
 
@@ -31,14 +31,11 @@ function ApplicationDate({ application }) {
 }
 
 function ApplicationsPage() {
-  const { workspace, projectApi, applicationList, apiUserId } =
+  const { workspace, applicationList, apiUserId } =
     useOutletContext();
   const { projects } = workspace;
-  const applications = projectApi
-    ? (applicationList.data ?? [])
-    : getOwnApplications(workspace);
-  const loading = Boolean(projectApi && applicationList.loading);
-  const error = projectApi ? applicationList.error : "";
+  const applications = applicationList.data ?? [];
+  const { loading, error } = applicationList;
 
   return (
     <main className="applications-content">

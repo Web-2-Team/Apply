@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 import {
   FiChevronRight,
-  FiClipboard,
   FiFolder,
   FiMoreHorizontal,
   FiPlus,
@@ -15,12 +14,6 @@ import {
 import CommonButton from "../../components/Button/Button";
 import WorkspaceDialog from "../../components/WorkspaceDialog/WorkspaceDialog";
 import { matchesProjectSearch } from "../../data/projectSearch";
-import {
-  closePosting,
-  getProjectCategories,
-  isRecruiting,
-  localDate,
-} from "../../data/workspace";
 import { routes } from "../../router/routes";
 import "./PostingsPage.styles.css";
 
@@ -38,10 +31,9 @@ function formatDeadlineTime({ deadlineHour, deadlineMinute, deadlineSecond }) {
 }
 
 function PostingsPage() {
-  const { workspace, setWorkspace, projectApi, projectList, createdList, apiUserId } =
+  const { projectApi, projectList, createdList, apiUserId } =
     useOutletContext();
   const navigate = useNavigate();
-  const [postingToClose, setPostingToClose] = useState(null);
   const [postingToDelete, setPostingToDelete] = useState(null);
   const [deleteError, setDeleteError] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
@@ -50,92 +42,30 @@ function PostingsPage() {
   const [sortOrder, setSortOrder] = useState("recent");
   const [searchParams, setSearchParams] = useSearchParams();
   const searchQuery = searchParams.get("q") ?? "";
-  const today = localDate();
-  const weekStart = localDate(-6);
-  const isLoadingPostings = Boolean(projectApi && createdList.loading);
-  const listError = projectApi ? createdList.error : "";
-  const managedProjects = projectApi
-    ? (createdList.data ?? [])
-    : workspace.projects.filter(({ managed }) => managed);
-
-  const postingRows = managedProjects.map((project) => {
-    // 서버에서는 상태와 지원자 수를 가져오고, 데모에서는 저장된 지원 내역으로 집계한다.
-    if (projectApi) {
-      return {
-        project,
-        postingStatus: project.postingState,
-        applications: [],
-        applicantCount: project.applicantCount,
-        pendingReviewCount: 0,
-        recentApplicantCount: 0,
-      };
-    }
-
-    const applications = workspace.applications.filter(
-      ({ projectId }) => projectId === project.id,
-    );
-    const pendingReviewCount = applications.filter(
-      (application) => application.status === "review",
-    ).length;
-    const recentApplicantCount = applications.filter(
-      ({ date }) => date >= weekStart && date <= today,
-    ).length;
-
-    let postingStatus = "closed";
-    if (isRecruiting(project)) postingStatus = "open";
-    else if (pendingReviewCount > 0) postingStatus = "review";
-
-    return {
-      project,
-      postingStatus,
-      applications,
-      applicantCount: applications.length,
-      pendingReviewCount,
-      recentApplicantCount,
-    };
-  });
-
-  const totalApplicantCount = postingRows.reduce(
-    (total, posting) => total + posting.applicantCount,
+  const isLoadingPostings = createdList.loading;
+  const listError = createdList.error;
+  const managedProjects = createdList.data ?? [];
+  const totalApplicantCount = managedProjects.reduce(
+    (total, project) => total + (project.applicantCount ?? 0),
     0,
   );
-  const totalPendingReviews = postingRows.reduce(
-    (total, posting) => total + posting.pendingReviewCount,
-    0,
-  );
-  const totalRecentApplicants = postingRows.reduce(
-    (total, posting) => total + posting.recentApplicantCount,
-    0,
-  );
-  const openPostingCount = postingRows.filter(
-    ({ postingStatus }) => postingStatus === "open",
+  const openPostingCount = managedProjects.filter(
+    ({ postingState }) => postingState === "open",
   ).length;
-  const nextPostingToReview = postingRows.find(
-    ({ pendingReviewCount }) => pendingReviewCount > 0,
-  );
-
   const canShowList = !isLoadingPostings && !listError;
-  const hasAllPostingStatuses =
-    !projectApi || postingRows.every(({ postingStatus }) => postingStatus);
-  const visiblePostings = postingRows.filter(
-    ({ project, postingStatus, applications }) => {
-      if (statusFilter !== "all" && postingStatus !== statusFilter) return false;
-      const applicantNames = applications.map(({ applicant }) => applicant);
-      return matchesProjectSearch(project, searchQuery, applicantNames);
-    },
-  );
+  const hasAllPostingStatuses = managedProjects.every(({ postingState }) => postingState);
+  const visiblePostings = managedProjects.filter((project) => {
+    if (statusFilter !== "all" && project.postingState !== statusFilter) return false;
+    return matchesProjectSearch(project, searchQuery);
+  });
 
   // 마감일 순서가 선택되지 않으면 서버 목록의 순서를 유지한다.
   if (sortOrder === "deadline") {
-    visiblePostings.sort(({ project: first }, { project: second }) => {
+    visiblePostings.sort((first, second) => {
       const firstDeadline = `${first.deadline}T${formatDeadlineTime(first)}`;
       const secondDeadline = `${second.deadline}T${formatDeadlineTime(second)}`;
       return firstDeadline.localeCompare(secondDeadline);
     });
-  } else if (!projectApi) {
-    visiblePostings.sort(({ project: first }, { project: second }) =>
-      (second.updatedAt ?? "").localeCompare(first.updatedAt ?? ""),
-    );
   }
 
   function updateSearch(searchText) {
@@ -181,7 +111,7 @@ function PostingsPage() {
         </div>
         <CommonButton
           className="creator-primary creator-register-button"
-          onClick={() => navigate(routes.newPosting)}
+          onClick={() => navigate(apiUserId ? routes.newPosting : routes.login)}
         >
           <FiPlus aria-hidden="true" /> 공고 등록하기
         </CommonButton>
@@ -194,31 +124,15 @@ function PostingsPage() {
         >
           <div>
             <span>전체 공고</span>
-            <strong>{postingRows.length}</strong>
+            <strong>{managedProjects.length}</strong>
             {hasAllPostingStatuses && (
               <small>{openPostingCount}개 모집 중</small>
             )}
           </div>
-          {projectApi && (
-            <div>
-              <span>전체 지원</span>
-              <strong>{totalApplicantCount}</strong>
-            </div>
-          )}
-          {!projectApi && (
-            <div>
-              <span>신규 지원</span>
-              <strong>{totalRecentApplicants}</strong>
-              <small>전체 {totalApplicantCount}건</small>
-            </div>
-          )}
-          {!projectApi && (
-            <div>
-              <span>검토 대기</span>
-              <strong>{totalPendingReviews}</strong>
-              <small>{totalPendingReviews > 0 ? "확인 필요" : "검토 완료"}</small>
-            </div>
-          )}
+          <div>
+            <span>전체 지원</span>
+            <strong>{totalApplicantCount}</strong>
+          </div>
         </section>
       )}
 
@@ -245,7 +159,7 @@ function PostingsPage() {
                 onChange={(event) => setSortOrder(event.target.value)}
               >
                 <option value="recent">
-                  {projectApi ? "기본 순서" : "최근 수정순"}
+                  기본 순서
                 </option>
                 <option value="deadline">마감 임박순</option>
               </select>
@@ -254,10 +168,8 @@ function PostingsPage() {
                 maxLength={120}
                 value={searchQuery}
                 onChange={(event) => updateSearch(event.target.value)}
-                aria-label={
-                  projectApi ? "내 공고 검색" : "내 공고 또는 지원자 검색"
-                }
-                placeholder={projectApi ? "공고 검색" : "공고·지원자 검색"}
+                aria-label="내 공고 검색"
+                placeholder="공고 검색"
               />
             </div>
           )}
@@ -296,45 +208,30 @@ function PostingsPage() {
                 <span>마감일</span>
                 <span />
               </li>
-              {visiblePostings.map(({ project, postingStatus, applicantCount }) => (
+              {visiblePostings.map((project) => (
                 <li className="creator-posting-row" key={project.id}>
                   <div className="creator-row-title">
                     <span className="creator-row-icon">
                       <FiFolder aria-hidden="true" />
                     </span>
                     <div>
-                      <Link
-                        to={
-                          projectApi
-                            ? routes.createdPosting(project.id)
-                            : routes.projectDetail(project.id)
-                        }
-                      >
+                      <Link to={routes.createdPosting(project.id)}>
                         {project.title}
                       </Link>
-                      {projectApi ? (
-                        project.description && (
-                          <span>{project.description}</span>
-                        )
-                      ) : (
-                        <span>
-                          {getProjectCategories(project).join(" · ")} · 모집{" "}
-                          {project.members}명
-                        </span>
-                      )}
+                      {project.description && <span>{project.description}</span>}
                     </div>
                   </div>
                   <span
-                    className={`creator-posting-state${postingStatus ? ` creator-posting-state--${postingStatus}` : ""}`}
+                    className={`creator-posting-state${project.postingState ? ` creator-posting-state--${project.postingState}` : ""}`}
                   >
-                    {postingStatusLabels[postingStatus] ?? project.statusLabel}
+                    {postingStatusLabels[project.postingState] ?? project.statusLabel}
                   </span>
                   <Link
                     className="creator-secondary creator-row-review"
                     to={routes.reviewPosting(project.id)}
                     aria-label={`${project.title} 지원자 심사`}
                   >
-                    {applicantCount}명 지원{" "}
+                    {project.applicantCount ?? 0}명 지원{" "}
                     <FiChevronRight aria-hidden="true" />
                   </Link>
                   <time
@@ -354,38 +251,19 @@ function PostingsPage() {
                       <FiMoreHorizontal aria-hidden="true" />
                     </summary>
                     <div>
-                      {projectApi && (
-                        <Link to={routes.createdPosting(project.id)}>
-                          공고 보기
-                        </Link>
-                      )}
-                      <Link to={routes.reviewPosting(project.id)}>
-                        지원자 심사
-                      </Link>
+                      <Link to={routes.createdPosting(project.id)}>공고 보기</Link>
+                      <Link to={routes.reviewPosting(project.id)}>지원자 심사</Link>
                       <Link to={routes.editPosting(project.id)}>공고 수정</Link>
-                      {!projectApi && postingStatus === "open" && (
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            event.currentTarget.closest("details").open = false;
-                            setPostingToClose(project);
-                          }}
-                        >
-                          모집 마감
-                        </button>
-                      )}
-                      {projectApi && (
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            event.currentTarget.closest("details").open = false;
-                            setDeleteError("");
-                            setPostingToDelete(project);
-                          }}
-                        >
-                          공고 삭제
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.currentTarget.closest("details").open = false;
+                          setDeleteError("");
+                          setPostingToDelete(project);
+                        }}
+                      >
+                        공고 삭제
+                      </button>
                     </div>
                   </details>
                 </li>
@@ -393,64 +271,12 @@ function PostingsPage() {
             </ul>
           ) : (
             <p className="creator-empty">
-              {postingRows.length
+              {managedProjects.length
                 ? "조건에 맞는 공고가 없어요."
                 : "등록한 공고가 아직 없어요."}
             </p>
           ))}
       </section>
-
-      {nextPostingToReview && (
-        <aside className="creator-review-notice">
-          <span>
-            <FiClipboard aria-hidden="true" />
-          </span>
-          <div>
-            <strong>지원자 심사가 기다리고 있어요</strong>
-            <p>
-              {nextPostingToReview.project.title} · 검토 대기{" "}
-              {nextPostingToReview.pendingReviewCount}명
-            </p>
-          </div>
-          <Link
-            className="creator-secondary"
-            to={routes.reviewPosting(nextPostingToReview.project.id)}
-          >
-            결과 검토하기
-          </Link>
-        </aside>
-      )}
-
-      {postingToClose && (
-        <WorkspaceDialog
-          title="모집을 마감하시겠습니까?"
-          onDismiss={() => setPostingToClose(null)}
-        >
-          <p>
-            {postingToClose.title}의 새 지원을 받지 않아요. 받은 지원서는 계속
-            검토할 수 있어요.
-          </p>
-          <div className="workspace-dialog-actions">
-            <CommonButton
-              variant="secondary"
-              autoFocus
-              onClick={() => setPostingToClose(null)}
-            >
-              취소
-            </CommonButton>
-            <CommonButton
-              onClick={() => {
-                setWorkspace((currentWorkspace) =>
-                  closePosting(currentWorkspace, postingToClose.id),
-                );
-                setPostingToClose(null);
-              }}
-            >
-              마감하기
-            </CommonButton>
-          </div>
-        </WorkspaceDialog>
-      )}
 
       {postingToDelete && (
         <WorkspaceDialog
