@@ -5,6 +5,7 @@ import { routes } from "../../router/routes";
 import "./ApplicationsPage.styles.css";
 
 function ApplicationDate({ application }) {
+  // 로컬 데이터와 서버 데이터의 날짜 필드를 모두 화면용으로 처리한다.
   if (application.date) {
     return (
       <time dateTime={application.date}>
@@ -31,9 +32,11 @@ function ApplicationDate({ application }) {
 }
 
 function ApplicationsPage() {
+  // 공통 레이아웃에서 현재 사용자의 지원 내역을 받는다.
   const { workspace, applicationList, apiUserId } =
     useOutletContext();
   const { projects } = workspace;
+  // 아직 응답이 없으면 빈 목록으로 렌더링한다.
   const applications = applicationList.data ?? [];
   const { loading, error } = applicationList;
 
@@ -87,6 +90,7 @@ function ApplicationsPage() {
           </div>
           <section className="applications-list" aria-label="지원 목록">
             {applications.length === 0 && <p>지원 내역이 없어요.</p>}
+            // 지원 공고 ID로 현재 공고 목록의 제목을 연결한다.
             {applications.map((application) => {
               const project = projects.find(
                 ({ id }) => id === application.projectId,

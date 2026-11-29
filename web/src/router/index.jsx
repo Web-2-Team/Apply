@@ -1,3 +1,4 @@
+// 라우터 생성 함수와 잘못된 주소 리다이렉트를 불러온다.
 import { createBrowserRouter, Navigate } from "react-router-dom";
 import WorkspaceLayout from "../components/WorkspaceLayout/WorkspaceLayout";
 import ApplicationsPage from "../pages/ApplicationsPage/ApplicationsPage";
@@ -14,6 +15,7 @@ import LoginPage from "../pages/loginPage/Login";
 import ForgotPasswordPage from "../pages/loginPage/ForgotPasswordPage";
 import { routes } from "./routes";
 
+// 인증 화면과 공통 레이아웃 하위 화면을 URL에 연결한다.
 export const router = createBrowserRouter([
   { path: routes.login, element: <LoginPage /> },
   { path: routes.signup, element: <SignupPage /> },
@@ -41,5 +43,6 @@ export const router = createBrowserRouter([
       { path: routes.profile, element: <ProfilePage /> },
     ],
   },
+  // 정의되지 않은 주소는 프로젝트 목록으로 보낸다.
   { path: "*", element: <Navigate to={routes.projects} replace /> },
 ]);

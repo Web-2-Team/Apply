@@ -13,6 +13,7 @@ function ApplicantReviewPage() {
 }
 
 function ApplicantReview({ projectId }) {
+  // 공고자 전용 API와 공고 상세 조회 상태를 가져온다.
   const { projectApi } = useOutletContext();
   const { project, loading, error, reload } = useProjectDetail(projectId, {
     owned: true,
@@ -23,8 +24,10 @@ function ApplicantReview({ projectId }) {
   const [decisionError, setDecisionError] = useState("");
   const [pendingDecision, setPendingDecision] = useState(null);
 
+  // 상세 응답의 지원자 목록이 없으면 빈 목록으로 처리한다.
   const applications = project?.applicants ?? [];
   const roles = [...new Set(applications.map(({ role }) => role))].filter(Boolean);
+  // 상태와 역할 필터를 모두 통과한 지원자만 표시한다.
   const visibleApplications = applications.filter(
     ({ status, role }) =>
       (!statusFilter || status === statusFilter) &&
@@ -32,13 +35,16 @@ function ApplicantReview({ projectId }) {
   );
 
   async function decide(application, status) {
+    // 동시에 여러 심사 요청을 보내지 않도록 잠근다.
     if (pendingDecision) return;
     setPendingDecision({ id: application.id, status });
     setDecisionError("");
     setFeedback("");
 
     try {
+      // 서버에는 합격 여부를 boolean으로 전달한다.
       await projectApi.decide(project.id, application.userId, status === "accepted");
+      // 저장이 끝나면 최신 심사 결과를 다시 조회한다.
       setFeedback(
         `${application.applicant} 지원자를 ${applicationStatuses[status].label} 처리했어요.`,
       );

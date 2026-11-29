@@ -15,6 +15,7 @@ import "./LoginPage.styles.css";
 const authApi = createAuthApi({ baseUrl: projectApiBaseUrl });
 
 function Login() {
+  // 로그인 성공 후 돌아갈 주소와 현재 세션을 준비한다.
   const navigate = useNavigate();
   const { state: navigationState } = useLocation();
   const requestedReturnPath = navigationState?.returnTo;
@@ -36,29 +37,35 @@ function Login() {
     ? "회원가입이 완료됐어요. 로그인해 주세요."
     : "이메일과 비밀번호로 로그인해 주세요.";
 
+  // 화면을 떠나면 진행 중인 로그인 요청을 취소한다.
   useEffect(() => () => loginRequest.current?.abort(), []);
 
   async function submitLogin(event) {
+    // 폼 제출을 API 로그인 요청으로 변환한다.
     event.preventDefault();
     if (loginRequest.current) return;
     const loginFields = new FormData(event.currentTarget);
     const email = loginFields.get("email").trim();
     const password = loginFields.get("password");
+    // 중복 제출을 막고 요청 취소 신호를 만든다.
     const requestController = new AbortController();
     loginRequest.current = requestController;
     setIsLoggingIn(true);
     setErrorMessage("");
     try {
+      // 먼저 로그인 API를 호출해 서버가 발급한 사용자 ID를 받는다.
       const { userId } = await authApi.login(
         { email, password },
         { signal: requestController.signal },
       );
+      // 쿠키가 실제로 저장되었는지 세션 API로 다시 확인한다.
       const newSession = await authApi.readSession({ signal: requestController.signal });
       // 화면을 떠난 뒤 응답이 도착해도 세션을 바꾸거나 다시 이동하지 않는다.
       if (requestController.signal.aborted) return;
       if (newSession?.userId !== userId) {
         throw new Error("로그인 쿠키를 확인할 수 없어요. 브라우저의 쿠키 설정을 확인해 주세요.");
       }
+      // 검증된 세션을 전역 상태에 저장하고 원래 화면으로 이동한다.
       setProjectSession(newSession);
       navigate(loginDestination, { replace: true });
     } catch (requestError) {

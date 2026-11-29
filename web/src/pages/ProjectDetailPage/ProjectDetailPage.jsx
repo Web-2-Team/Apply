@@ -21,6 +21,7 @@ import "./ProjectDetailPage.styles.css";
 import "./ApplicationForm.styles.css";
 
 function ApplicationSummary({ project, role }) {
+  // 확인 모달에서 선택한 공고와 역할 정보를 요약한다.
   return (
     <div className="application-project-summary">
       <span className="application-project-icon" aria-hidden="true">
@@ -36,10 +37,12 @@ function ApplicationSummary({ project, role }) {
 }
 
 function ApplicationConfirmation({ project, role, onSubmit, onDismiss }) {
+  // 현재 선택한 역할의 지원 요청 상태와 오류를 관리한다.
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
   async function handleSubmit(event) {
+    // 확인 버튼을 누르면 실제 지원 API를 호출한다.
     event.preventDefault();
     if (submitting) return;
     setSubmitting(true);
@@ -57,6 +60,7 @@ function ApplicationConfirmation({ project, role, onSubmit, onDismiss }) {
   }
 
   function dismiss() {
+    // 요청 중이 아닐 때만 모달을 닫는다.
     if (!submitting) onDismiss();
   }
 
@@ -107,6 +111,7 @@ function ProjectDetailPage({ owned = false }) {
 }
 
 function ProjectDetail({ owned, projectId }) {
+  // 공고 상세 화면의 서버 데이터와 지원 상태를 관리한다.
   const navigate = useNavigate();
   const {
     workspace,
@@ -156,10 +161,12 @@ function ProjectDetail({ owned, projectId }) {
 
   const isRecruitmentOpen = isRecruiting(project);
   const roles = getProjectRoles(project);
+  // 사용자가 현재 선택한 모집 역할을 찾는다.
   const selectedRole =
     applicationTarget?.projectId === project.id
       ? roles.find(({ id }) => id === applicationTarget.roleId)
       : null;
+  // 내 지원 목록에서 이미 지원한 공고인지 확인한다.
   const hasAlreadyApplied = applicationList.data?.some(
     (application) => application.projectId === projectId,
   );
@@ -197,6 +204,7 @@ function ProjectDetail({ owned, projectId }) {
         : "모집 마감";
 
   async function submitApplication() {
+    // 서버에 보내기 직전 마감·중복·지원 내역을 다시 확인한다.
     if (!isRecruiting(project)) {
       throw new Error("모집이 마감되어 지원할 수 없어요.");
     }
@@ -206,6 +214,7 @@ function ProjectDetail({ owned, projectId }) {
         "지원 내역을 확인하지 못해 지원할 수 없어요. 다시 시도해 주세요.",
       );
     }
+    // 선택한 역할 코드로 지원 요청을 보낸다.
     await projectApi.apply(project.id, selectedRole.spec);
     applicationList.reload();
     // 지원 중 다른 화면으로 이동했다면 지원 내역만 갱신한다.
@@ -215,6 +224,7 @@ function ProjectDetail({ owned, projectId }) {
   }
 
   function startApplication(roleId) {
+    // 비로그인 사용자는 로그인 후 원래 공고로 돌아오게 한다.
     if (needsLogin) {
       navigate(routes.login, {
         state: { returnTo: routes.projectDetail(project.id) },

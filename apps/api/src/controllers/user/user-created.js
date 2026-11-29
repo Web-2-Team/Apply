@@ -12,6 +12,7 @@ const projectWithApplicantCount = `SELECT project.*, COALESCE(applicants.total, 
     ) AS applicants ON applicants.project_id = project.project_id`;
 
 function userCreatedAll(req, res) {
+    // 현재 로그인 사용자가 작성한 공고만 조회한다.
     const userId = req.authenticatedUserId;
     conn.query(
         `${projectWithApplicantCount} WHERE project.user_id = ?`,
@@ -27,6 +28,7 @@ function userCreatedAll(req, res) {
 }
 
 function userCreatedDetail(req, res) {
+    // 공고 상세와 지원자 심사에 필요한 데이터를 조회한다.
     const userId = req.authenticatedUserId;
     const projectId = req.params.projectId;
     conn.query(`${projectWithApplicantCount} WHERE project.project_id = ? AND project.user_id = ?`, [projectId, userId], function (err, projects) {

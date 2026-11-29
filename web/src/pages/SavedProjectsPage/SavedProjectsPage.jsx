@@ -8,6 +8,7 @@ import { routes } from "../../router/routes";
 import "./SavedProjectsPage.styles.css";
 
 function SavedProjectsPage() {
+  // 공통 레이아웃에서 전체 공고와 저장한 ID를 가져온다.
   const {
     workspace: { projects, savedProjectIds },
     openProjects,
@@ -15,14 +16,17 @@ function SavedProjectsPage() {
     projectApi,
     apiUserId,
   } = useOutletContext();
+  // 이미 전체 목록에 있는 공고를 빠르게 찾기 위한 Map을 만든다.
   const projectsById = useMemo(
     () => new Map(projects.map((project) => [project.id, project])),
     [projects],
   );
+  // 목록 응답에 없는 저장 공고는 상세 API로 따로 조회한다.
   const missingProjectIds = useMemo(
     () => savedProjectIds.filter((id) => !projectsById.has(id)),
     [projectsById, savedProjectIds],
   );
+  // 누락된 공고 상세를 병렬로 조회하는 요청 함수를 만든다.
   const detailRequest = useMemo(() => {
     if (projectList.loading || missingProjectIds.length === 0)
       return null;
@@ -58,6 +62,7 @@ function SavedProjectsPage() {
       .map(({ id, project }) => [id, project]),
   );
   const allProjectsById = new Map([...projectsById, ...detailProjectsById]);
+  // 저장 ID 순서를 유지하면서 실제 공고 데이터를 조합한다.
   const savedProjects = savedProjectIds.map(
     (id) =>
       allProjectsById.get(id) ?? {

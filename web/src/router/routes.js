@@ -1,3 +1,4 @@
+// 화면 이동 경로를 한곳에서 관리해 문자열 중복을 줄인다.
 export const routes = {
   login: "/",
   signup: "/signup",

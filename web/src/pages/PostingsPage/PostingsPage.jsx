@@ -24,6 +24,7 @@ const postingStatusLabels = {
 };
 
 function formatDeadlineTime({ deadlineHour, deadlineMinute, deadlineSecond }) {
+  // 공고의 시·분·초를 화면에 표시할 문자열로 만든다.
   if (deadlineHour == null) return "";
   return [deadlineHour, deadlineMinute ?? "00", deadlineSecond]
     .filter((part) => part != null)
@@ -31,6 +32,7 @@ function formatDeadlineTime({ deadlineHour, deadlineMinute, deadlineSecond }) {
 }
 
 function PostingsPage() {
+  // 공고자 화면에서 사용할 API와 목록 상태를 가져온다.
   const { projectApi, projectList, createdList, apiUserId } =
     useOutletContext();
   const navigate = useNavigate();
@@ -54,6 +56,7 @@ function PostingsPage() {
   ).length;
   const canShowList = !isLoadingPostings && !listError;
   const hasAllPostingStatuses = managedProjects.every(({ postingState }) => postingState);
+  // 상태 필터와 검색어를 모두 만족하는 내 공고만 남긴다.
   const visiblePostings = managedProjects.filter((project) => {
     if (statusFilter !== "all" && project.postingState !== statusFilter) return false;
     return matchesProjectSearch(project, searchQuery);
@@ -68,6 +71,7 @@ function PostingsPage() {
     });
   }
 
+  // 검색어를 URL 쿼리에 기록해 새로고침 후에도 유지한다.
   function updateSearch(searchText) {
     const nextSearchParams = new URLSearchParams(searchParams);
     if (searchText) nextSearchParams.set("q", searchText);
@@ -76,11 +80,13 @@ function PostingsPage() {
   }
 
   async function confirmDeletion() {
+    // 삭제 요청이 중복으로 실행되지 않게 한다.
     if (deleteRequestInProgress.current) return;
     deleteRequestInProgress.current = true;
     setIsDeleting(true);
     setDeleteError("");
     try {
+      // 서버에서 실제 공고를 삭제한다.
       await projectApi.remove(postingToDelete.id);
     } catch (error) {
       setDeleteError(
@@ -93,6 +99,7 @@ function PostingsPage() {
       deleteRequestInProgress.current = false;
       setIsDeleting(false);
     }
+    // 삭제 성공 후 확인 모달을 닫고 목록을 다시 조회한다.
     setPostingToDelete(null);
     // 삭제가 끝나면 탐색 화면과 관리 화면의 목록을 함께 갱신한다.
     projectList.reload();

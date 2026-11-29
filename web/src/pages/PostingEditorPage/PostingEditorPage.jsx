@@ -24,6 +24,7 @@ const deadlineHours = Array.from({ length: 24 }, (_, hour) =>
 );
 
 function readPostingForm(form, roleRows) {
+  // FormData에서 공고 입력값을 읽어 화면 모델로 만든다.
   const formData = new FormData(form);
   const readText = (fieldName) => String(formData.get(fieldName) ?? "").trim();
   const roleTitles = formData.getAll("roleTitle");
@@ -54,6 +55,7 @@ function PostingEditor({
   projectList,
   createdList,
 }) {
+  // 등록·수정 화면에서 사용할 라우터와 API를 준비한다.
   const navigate = useNavigate();
   const formRef = useRef(null);
   const saveRequestInProgress = useRef(false);
@@ -62,8 +64,10 @@ function PostingEditor({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  // 새 공고와 기존 공고를 서로 다른 임시 저장 키로 구분한다.
   const draftKey = project?.id ?? "new";
   const initialPosting = workspace.postingDrafts?.[draftKey] ?? project ?? {};
+  // 기존 공고나 초안의 역할을 초기 상태로 복원한다.
   const [roleRows, setRoleRows] = useState(() => {
     const savedRoles = getProjectRoles(initialPosting);
     if (savedRoles.length > 0) return savedRoles;
@@ -90,22 +94,26 @@ function PostingEditor({
   }, []);
 
   function clearFeedback() {
+    // 사용자가 다시 입력하면 이전 알림을 지운다.
     setNotice("");
     setError("");
   }
 
   function addRole() {
+    // 화면에서 새로운 모집 역할 행을 추가한다.
     const role = { id: createLocalId(), title: "", members: 1 };
     setRoleRows((rows) => [...rows, role]);
     clearFeedback();
   }
 
   function removeRole(id) {
+    // 선택한 역할 행을 화면에서 제거한다.
     setRoleRows((rows) => rows.filter((role) => role.id !== id));
     clearFeedback();
   }
 
   function saveDraft() {
+    // 서버에 보내기 전 현재 입력값을 브라우저 초안으로 저장한다.
     clearFeedback();
     const draft = readPostingForm(formRef.current, roleRows);
     if (!savePostingDraft(draftKey, draft)) {
@@ -116,16 +124,19 @@ function PostingEditor({
   }
 
   async function handleSubmit(event) {
+    // 공고 등록·수정 폼의 제출 흐름을 시작한다.
     event.preventDefault();
     if (saveRequestInProgress.current) return;
     clearFeedback();
 
+    // 입력값을 읽고 필수 텍스트를 검사한다.
     const formValues = readPostingForm(event.currentTarget, roleRows);
     if (!formValues.title || !formValues.description || !formValues.overview) {
       setError("프로젝트명, 한 줄 소개, 상세 내용을 입력해 주세요.");
       return;
     }
 
+    // 모집 인원을 숫자로 변환해 역할별 유효성을 검사한다.
     const recruitmentRoles = formValues.roles.map((role) => ({
       ...role,
       members: Number(role.members),
@@ -148,6 +159,7 @@ function PostingEditor({
     setIsSaving(true);
     try {
       // 새로 정한 마감은 시간 단위로 저장하고 기존 마감은 그대로 둔다.
+      // 서버 API 형식으로 변환한 뒤 등록 또는 수정 요청을 보낸다.
       const requestBody = toProjectPayload(
         { ...posting, deadlineMinute: "00", deadlineSecond: "00" },
         project,
@@ -170,6 +182,7 @@ function PostingEditor({
       saveRequestInProgress.current = false;
       if (isEditorMounted.current) setIsSaving(false);
     }
+    // 저장 성공 후 공고 목록과 내 공고 목록을 갱신한다.
     projectList.reload();
     createdList.reload();
 
@@ -374,6 +387,7 @@ function PostingEditor({
 }
 
 function PostingEditorPage() {
+  // 공통 레이아웃에서 편집기에 필요한 상태와 API를 받는다.
   const {
     workspace,
     setWorkspace,
@@ -388,6 +402,7 @@ function PostingEditorPage() {
     owned: true,
   });
 
+  // 로그인하지 않은 사용자는 등록·수정 화면을 사용할 수 없다.
   if (!apiUserId) {
     return (
       <main className="creator-page posting-editor-page">
@@ -398,6 +413,7 @@ function PostingEditorPage() {
     );
   }
 
+  // 수정 화면이면 본인 공고를 먼저 조회하고 권한을 확인한다.
   if (projectId && (loading || error || !project?.managed)) {
     return (
       <main className="creator-page posting-editor-page">

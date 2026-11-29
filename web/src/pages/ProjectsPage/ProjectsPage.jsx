@@ -9,6 +9,7 @@ import ProjectFilter from "./ProjectFilter";
 import "./ProjectsPage.styles.css";
 
 function ProjectsPage() {
+  // 공통 레이아웃에서 서버 공고 목록과 요청 상태를 받는다.
   const {
     workspace: { projects },
     projectList,
@@ -19,6 +20,7 @@ function ProjectsPage() {
   const query = searchParams.get("q")?.trim() ?? "";
   const activeStatus = status ?? (query ? "전체 상태" : "모집 중");
 
+  // 검색어, 모집 상태, 정렬 조건을 순서대로 적용한다.
   const visibleProjects = projects
     .filter((project) => matchesProjectSearch(project, query))
     .filter(
@@ -30,6 +32,7 @@ function ProjectsPage() {
       sort === "마감 임박순" ? compareDeadlines(a, b) : compareDeadlines(b, a),
     );
 
+  // 필터와 URL 검색어를 초기화한다.
   const resetFilters = () => {
     setStatus(null);
     setSort("마감 임박순");
@@ -127,6 +130,7 @@ function ProjectsPage() {
 }
 
 function compareDeadlines(first, second) {
+  // 날짜·시·분·초 순서로 두 공고의 마감 시각을 비교한다.
   return (
     first.deadline.localeCompare(second.deadline) ||
     Number(first.deadlineHour ?? 24) - Number(second.deadlineHour ?? 24) ||

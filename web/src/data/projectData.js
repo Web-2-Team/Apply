@@ -6,20 +6,24 @@ const roleLabelsByCode = new Map([
 ]);
 
 function isRecord(value) {
+  // 서버에서 받은 값이 일반 객체인지 확인한다.
   return typeof value === "object" && value !== null;
 }
 
 export function projectIdString(value) {
+  // 숫자 또는 숫자 문자열 ID를 화면에서 사용할 문자열로 통일한다.
   if (typeof value === "number" && Number.isSafeInteger(value) && value > 0)
     return String(value);
   return typeof value === "string" && /^[1-9]\d*$/.test(value) ? value : null;
 }
 
 function invalidProjectData() {
+  // 서버 응답 구조가 예상과 다를 때 사용하는 공통 오류이다.
   return new Error("서버에서 받은 공고 형식을 확인할 수 없어요.");
 }
 
 function readDeadline(rawDeadline) {
+  // 서버의 날짜 형식을 화면용 날짜와 시간 필드로 분리한다.
   if (typeof rawDeadline !== "string") throw invalidProjectData();
 
   // MySQL 날짜가 ISO 형식으로 전송되면 브라우저의 현지 시각으로 바꾼다.
@@ -57,6 +61,7 @@ function readDeadline(rawDeadline) {
 }
 
 function readProject(project, userId) {
+  // 공고 한 건을 화면 모델로 변환한다.
   if (!isRecord(project)) throw invalidProjectData();
   const id = projectIdString(project.project_id ?? project["project-id"]);
   const ownerId = projectIdString(project.user_id ?? project["user-id"]);
@@ -83,11 +88,13 @@ function readProject(project, userId) {
 }
 
 export function fromProjectList(data, userId) {
+  // 공고 목록 전체를 검증하면서 변환한다.
   if (!Array.isArray(data)) throw invalidProjectData();
   return data.map((project) => readProject(project, userId));
 }
 
 function readDetailRows(data, requestedProjectId) {
+  // 상세 응답에서 요청한 공고와 모집 직군 행을 꺼낸다.
   const majorRows = data.major ?? data.spec;
   if (!Array.isArray(data.project) || !Array.isArray(majorRows))
     throw invalidProjectData();
@@ -104,6 +111,7 @@ function readDetailRows(data, requestedProjectId) {
 }
 
 function readMajorRows(majorRows, projectId) {
+  // DB의 직군 행을 화면에서 사용할 역할 객체로 변환한다.
   return majorRows.map((roleEntry) => {
     if (!isRecord(roleEntry)) throw invalidProjectData();
     const rawRoleId = roleEntry.major_id ?? roleEntry.id;
@@ -132,6 +140,7 @@ function readMajorRows(majorRows, projectId) {
 }
 
 function summarizeRoles(roles) {
+  // 역할에서 카테고리와 전체 모집 인원을 계산한다.
   const categoryLabels = roles
     .map(({ spec }) => roleLabelsByCode.get(spec))
     .filter((label) => label !== undefined);
@@ -144,6 +153,7 @@ function summarizeRoles(roles) {
 }
 
 export function fromProjectDetail(data, requestedProjectId, userId) {
+  // 공개 공고 상세 응답을 화면 모델로 조립한다.
   if (!isRecord(data)) throw invalidProjectData();
   const detail = readDetailRows(data, requestedProjectId);
   if (!detail) return undefined;
@@ -156,6 +166,7 @@ export function fromProjectDetail(data, requestedProjectId, userId) {
 }
 
 function isValidMemberCount(value) {
+  // 모집 인원은 1명 이상의 정수만 허용한다.
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 }
 
@@ -172,6 +183,7 @@ const postingStates = new Map([
 ]);
 
 function readOwnedProject(entry) {
+  // 공고자 화면에서 사용하는 공고 요약 데이터를 변환한다.
   const id = projectIdString(entry.project_id ?? entry["project-id"]);
   const rawApplicantCount = entry.applicant;
   const applicantCount =
@@ -201,6 +213,7 @@ function readOwnedProject(entry) {
 }
 
 export function fromCreatedList(data) {
+  // 내가 만든 공고 목록을 변환하고 상태 라벨을 정한다.
   if (!Array.isArray(data)) throw invalidProjectData();
   return data.map((entry) => {
     if (!isRecord(entry)) throw invalidProjectData();
@@ -226,6 +239,7 @@ export function fromCreatedList(data) {
 }
 
 export function fromCreatedDetail(data, requestedProjectId) {
+  // 공고자 상세 응답을 역할과 지원자까지 포함한 모델로 변환한다.
   if (isRecord(data) && !Array.isArray(data)) {
     const detail = readDetailRows(data, requestedProjectId);
     if (!detail) return undefined;
@@ -300,6 +314,7 @@ const applicationStates = new Map([
 ]);
 
 function readApplicants(rows = []) {
+  // 서버 지원자 행을 심사 화면용 지원자 객체로 변환한다.
   if (!Array.isArray(rows)) throw invalidProjectData();
   return rows.map((row) => {
     const id = projectIdString(row?.apply_project_id);
@@ -325,6 +340,7 @@ function readApplicants(rows = []) {
 }
 
 export function fromAppliedList(data) {
+  // 내가 지원한 공고 목록을 지원 상태와 함께 변환한다.
   if (!Array.isArray(data)) throw invalidProjectData();
   return data.map((entry) => {
     if (!isRecord(entry)) throw invalidProjectData();
@@ -349,6 +365,7 @@ export function fromAppliedList(data) {
 }
 
 export function toProjectPayload(posting, original) {
+  // 편집 화면 상태를 서버가 받는 공고 본문으로 변환한다.
   const {
     title,
     description,

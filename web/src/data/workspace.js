@@ -18,12 +18,14 @@ export const applicationStatuses = {
 };
 
 export function createLocalId() {
+  // 서버에 저장하기 전 브라우저 임시 데이터에 사용할 ID를 만든다.
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
   const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0"));
   return `local-${hex.join("")}`;
 }
 
 export function localDate(days = 0) {
+  // 오늘 날짜에서 지정한 일수를 더한 YYYY-MM-DD 문자열을 만든다.
   const date = new Date();
   date.setDate(date.getDate() + days);
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -32,6 +34,7 @@ export function localDate(days = 0) {
 }
 
 function daysUntil(deadline) {
+  // 마감일과 오늘의 날짜 차이를 일수로 계산한다.
   const millisecondsPerDay = 86_400_000;
   return Math.round(
     (Date.parse(deadline) - Date.parse(localDate())) / millisecondsPerDay,
@@ -39,6 +42,7 @@ function daysUntil(deadline) {
 }
 
 export function isRecruiting(project) {
+  // 모집 여부와 마감 시각을 함께 확인한다.
   if (!project.recruiting) return false;
   const daysUntilDeadline = daysUntil(project.deadline);
   if (daysUntilDeadline !== 0) return daysUntilDeadline > 0;
@@ -55,17 +59,20 @@ export function isRecruiting(project) {
 }
 
 export function deadlineLabel(project) {
+  // 모집 상태에 맞는 D-Day 문구를 반환한다.
   if (!isRecruiting(project)) return "모집 마감";
   const days = daysUntil(project.deadline);
   return days === 0 ? "D-Day" : `D-${days}`;
 }
 
 export function getProjectCategories(project) {
+  // 카테고리를 항상 배열 형태로 반환한다.
   if (Array.isArray(project.categories)) return project.categories;
   return project.category ? [project.category] : [];
 }
 
 export function getProjectRoles(project) {
+  // 역할 정보가 없는 이전 공고를 기본 역할로 복원한다.
   if (Array.isArray(project.roles)) return project.roles;
   // 역할 목록이 없던 시기에 저장한 공고는 대표 역할 하나로 복원한다.
   const title = project.roleTitle ?? project.category;
@@ -74,6 +81,7 @@ export function getProjectRoles(project) {
 }
 
 export function loadWorkspace(accountStorageKey) {
+  // 사용자별 localStorage 화면 설정을 읽는다.
   const initialWorkspace = { mode: "applicant", savedProjectIds: [], postingDrafts: {} };
 
   try {
@@ -96,6 +104,7 @@ export function loadWorkspace(accountStorageKey) {
 }
 
 export function saveWorkspace(workspace, accountStorageKey) {
+  // 화면 설정과 임시 작성 내용을 브라우저에 저장한다.
   try {
     localStorage.setItem(accountStorageKey, JSON.stringify(workspace));
     return true;
@@ -105,6 +114,7 @@ export function saveWorkspace(workspace, accountStorageKey) {
 }
 
 export function toggleSavedProject(workspace, projectId) {
+  // 저장한 공고 ID가 있으면 제거하고 없으면 맨 앞에 추가한다.
   const { savedProjectIds } = workspace;
   const nextIds = savedProjectIds.includes(projectId)
     ? savedProjectIds.filter((id) => id !== projectId)

@@ -12,14 +12,17 @@ const authApi = createAuthApi({ baseUrl: projectApiBaseUrl });
 const schoolEmailPattern = /^[^\s@]+@dsm\.hs\.kr$/i;
 
 function Signup() {
+  // 회원가입 완료 후 로그인 화면으로 이동할 라우터를 준비한다.
   const navigate = useNavigate();
   const activeRequest = useRef(null);
   const [isRequestPending, setIsRequestPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
 
+  // 화면을 떠나면 진행 중인 회원가입 요청을 취소한다.
   useEffect(() => () => activeRequest.current?.abort(), []);
 
   async function submitSignup(event) {
+    // 입력값을 읽고 서버에 보낼 회원가입 데이터로 만든다.
     event.preventDefault();
     if (activeRequest.current) return;
     const signupFields = new FormData(event.currentTarget);
@@ -32,6 +35,7 @@ function Signup() {
       setErrorMessage("이름을 입력해 주세요.");
       return;
     }
+    // 학교 이메일 도메인을 프론트에서 먼저 검사한다.
     if (!schoolEmailPattern.test(email)) {
       setErrorMessage("dsm.hs.kr 학교 이메일만 가입할 수 있어요.");
       return;
@@ -47,11 +51,13 @@ function Signup() {
       setErrorMessage("학번과 전공을 입력해 주세요.");
       return;
     }
+    // 요청 중 중복 제출을 막고 취소 신호를 만든다.
     const requestController = new AbortController();
     activeRequest.current = requestController;
     setIsRequestPending(true);
 
     try {
+      // 서버에서도 같은 이메일 정책과 필수값을 다시 검사한다.
       await authApi.signup(
         {
           name,
@@ -63,6 +69,7 @@ function Signup() {
         { signal: requestController.signal },
       );
       if (!requestController.signal.aborted) {
+        // 가입 성공 후 로그인 화면에 완료 메시지를 전달한다.
         navigate(routes.login, { replace: true, state: { signupComplete: true } });
       }
     } catch (requestError) {
