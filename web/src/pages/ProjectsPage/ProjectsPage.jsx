@@ -8,6 +8,8 @@ import { isRecruiting } from "../../data/workspace";
 import ProjectFilter from "./ProjectFilter";
 import "./ProjectsPage.styles.css";
 
+const PROJECTS_PER_PAGE = 6;
+
 function ProjectsPage() {
   // 공통 레이아웃에서 서버 공고 목록과 요청 상태를 받는다.
   const {
@@ -16,6 +18,7 @@ function ProjectsPage() {
   } = useOutletContext();
   const [status, setStatus] = useState(null);
   const [sort, setSort] = useState("마감 임박순");
+  const [paginationState, setPaginationState] = useState({ key: "", page: 1 });
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get("q")?.trim() ?? "";
   const activeStatus = status ?? (query ? "전체 상태" : "모집 중");
@@ -32,10 +35,34 @@ function ProjectsPage() {
       sort === "마감 임박순" ? compareDeadlines(a, b) : compareDeadlines(b, a),
     );
 
+  // 공고 수를 기준으로 페이지 수를 계산한다.
+  const pageCount = Math.max(
+    1,
+    Math.ceil(visibleProjects.length / PROJECTS_PER_PAGE),
+  );
+  // 검색·필터·정렬 조건이 바뀌면 저장된 페이지 키가 달라져 1페이지가 된다.
+  const paginationKey = `${query}\u0000${activeStatus}\u0000${sort}`;
+  const currentPage = Math.min(
+    paginationState.key === paginationKey ? paginationState.page : 1,
+    pageCount,
+  );
+
+  function changePage(page) {
+    setPaginationState({ key: paginationKey, page });
+  }
+
+  // 현재 페이지에 해당하는 최대 6개의 공고만 화면에 표시한다.
+  const pageStart = (currentPage - 1) * PROJECTS_PER_PAGE;
+  const pagedProjects = visibleProjects.slice(
+    pageStart,
+    pageStart + PROJECTS_PER_PAGE,
+  );
+
   // 필터와 URL 검색어를 초기화한다.
   const resetFilters = () => {
     setStatus(null);
     setSort("마감 임박순");
+    setPaginationState({ key: "", page: 1 });
     if (searchParams.has("q")) {
       const next = new URLSearchParams(searchParams);
       next.delete("q");
@@ -74,13 +101,19 @@ function ProjectsPage() {
             label="모집 상태"
             value={activeStatus}
             options={["모집 중", "전체 상태", "모집 마감"]}
-            onChange={setStatus}
+            onChange={(nextStatus) => {
+              setStatus(nextStatus);
+              changePage(1);
+            }}
           />
           <ProjectFilter
             label="정렬 방식"
             value={sort}
             options={["마감 임박순", "마감 여유순"]}
-            onChange={setSort}
+            onChange={(nextSort) => {
+              setSort(nextSort);
+              changePage(1);
+            }}
           />
         </div>
       </section>
@@ -99,7 +132,7 @@ function ProjectsPage() {
         className="project-card-grid"
         aria-label={query ? "프로젝트 검색 결과" : "추천 프로젝트"}
       >
-        {visibleProjects.map((project) => (
+        {pagedProjects.map((project) => (
           <ProjectCard key={project.id} project={project} />
         ))}
         {projectList.loading && (
@@ -125,6 +158,45 @@ function ProjectsPage() {
             </p>
           )}
       </section>
+      {!projectList.loading && !projectList.error && visibleProjects.length > 0 && (
+        <nav className="projects-pagination" aria-label="프로젝트 페이지 이동">
+          <button
+            type="button"
+            className="projects-pagination-button projects-pagination-previous"
+            onClick={() => changePage(Math.max(1, currentPage - 1))}
+            disabled={currentPage === 1}
+            aria-label="이전 페이지"
+          >
+            이전
+          </button>
+          <div className="projects-pagination-pages">
+            {Array.from({ length: pageCount }, (_, index) => {
+              const page = index + 1;
+              return (
+                <button
+                  type="button"
+                  className="projects-pagination-button"
+                  key={page}
+                  onClick={() => changePage(page)}
+                  aria-current={page === currentPage ? "page" : undefined}
+                  aria-label={`${page}페이지`}
+                >
+                  {page}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            className="projects-pagination-button projects-pagination-next"
+            onClick={() => changePage(Math.min(pageCount, currentPage + 1))}
+            disabled={currentPage === pageCount}
+            aria-label="다음 페이지"
+          >
+            다음
+          </button>
+        </nav>
+      )}
     </main>
   );
 }

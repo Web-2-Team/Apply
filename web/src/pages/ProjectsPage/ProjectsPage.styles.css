@@ -203,6 +203,58 @@
   color: #73819a;
   text-align: center;
 }
+
+.projects-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.projects-pagination-pages {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.projects-pagination-button {
+  display: inline-grid;
+  min-width: 36px;
+  height: 36px;
+  place-items: center;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.projects-pagination-button:hover:not(:disabled) {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.projects-pagination-button[aria-current="page"] {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: white;
+}
+
+.projects-pagination-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.projects-pagination-button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
 @media (min-width: 1400px) {
   .projects-content {
     width: min(100% - 90px, 1180px);
@@ -228,5 +280,15 @@
   .projects-filters-fields {
     grid-template-columns: 1fr;
     gap: 10px;
+  }
+
+  .projects-pagination {
+    gap: 6px;
+  }
+
+  .projects-pagination-button {
+    min-width: 32px;
+    height: 34px;
+    padding: 0 7px;
   }
 }
