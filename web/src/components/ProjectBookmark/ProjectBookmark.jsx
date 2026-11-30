@@ -9,6 +9,7 @@ function ProjectBookmark({ project, className = "" }) {
   const { workspace, setWorkspace } = useOutletContext();
   const saved = workspace.savedProjectIds.includes(project.id);
 
+  // 저장 상태를 버튼에 표시하고 클릭 시 공통 workspace 상태를 갱신한다.
   return (
     <CommonButton
       variant="secondary"
@@ -16,7 +17,7 @@ function ProjectBookmark({ project, className = "" }) {
       aria-label={`${project.title} 공고 저장`}
       aria-pressed={saved}
       title={saved ? "저장 해제" : "공고 저장"}
-      // 클릭할 때 저장 목록을 추가하거나 제거한다.
+      // 클릭할 때 저장 목록에 공고를 추가하거나 제거한다.
       onClick={() =>
         setWorkspace((current) =>
           toggleSavedProject(current, project.id),
