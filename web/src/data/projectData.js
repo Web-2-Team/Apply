@@ -26,7 +26,7 @@ function readDeadline(rawDeadline) {
   // 서버의 날짜 형식을 화면용 날짜와 시간 필드로 분리한다.
   if (typeof rawDeadline !== "string") throw invalidProjectData();
 
-  // MySQL 날짜가 ISO 형식으로 전송되면 브라우저의 현지 시각으로 바꾼다.
+  // MySQL 날짜가 ISO 형식으ㅇ로 전송되면 브라우저의 현지 시각으로 바꾼다.
   const isoDeadlinePattern =
     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
   if (isoDeadlinePattern.test(rawDeadline)) {
