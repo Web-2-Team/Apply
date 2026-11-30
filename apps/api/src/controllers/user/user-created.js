@@ -45,7 +45,6 @@ function userCreatedDetail(req, res) {
                 return res.status(500).send("직군 조회 실패");
             }
 
-            // 공고 소유자를 확인한 뒤 심사 화면에 필요한 지원자 정보만 읽는다.
             conn.query(
                 `SELECT application.apply_project_id, application.user_id, applicant.name,
                         application.major_name, application.is_passed
